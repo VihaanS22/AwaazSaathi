@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AwaazSaathi</title>
+  <meta name="description" content="A voice-first guide that walks blind and low-vision people through banks, hospitals, stations and airports, one checkpoint at a time.">
+  <meta name="theme-color" content="#0B1F3A">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#14B8A6"/><rect x="19" y="10" width="10" height="18" rx="5" fill="#0B1F3A"/><path d="M14 24a10 10 0 0 0 20 0" fill="none" stroke="#0B1F3A" stroke-width="3" stroke-linecap="round"/><path d="M24 34v5" stroke="#0B1F3A" stroke-width="3" stroke-linecap="round"/></svg>
+      <div>
+        <p class="brand-name">AwaazSaathi</p>
+        <p class="tagline">Your voice. Your way. Your independence.</p>
+      </div>
+    </div>
+    <nav aria-label="Sections">
+      <a href="#/guide" data-view="guide">Guide</a>
+      <a href="#/phone" data-view="phone">Phone call</a>
+      <a href="#/volunteer" data-view="volunteer">Volunteer</a>
+      <a href="#/admin" data-view="admin">Admin</a>
+      <a href="#/eval" data-view="eval">Eval</a>
+      <a href="#/settings" data-view="settings">Settings</a>
+    </nav>
+  </header>
+
+  <div id="banner" class="banner" role="status" hidden></div>
+
+  <main id="main" tabindex="-1">
+
+    <!-- ===================== TRAVELLER GUIDE ===================== -->
+    <section id="view-guide" class="view" aria-labelledby="guide-title">
+      <h1 id="guide-title" class="sr-only">Voice guide</h1>
+
+      <div id="guide-start" class="start-panel">
+        <p class="eyebrow">Prototype · sample routes are test data</p>
+        <h2>Tap anywhere to start. After that, just talk.</h2>
+        <p>AwaazSaathi speaks one step at a time and listens for your answer on its own. You never need to find a button: say <q>yes</q> when you reach each point.</p>
+        <button id="btn-start" class="btn-huge">Tap anywhere to start</button>
+        <p class="hint">Phone browsers need one tap before an app may speak. In an installed app this would be a voice command or a home-screen shortcut.</p>
+      </div>
+
+      <div id="guide-live" hidden>
+        <p class="demo-note"><strong>Demo view.</strong> The text on this screen is only for judges and testers. A blind user never needs to read it: every step is spoken, and they answer by voice.</p>
+
+        <div class="route-card">
+          <div class="route-head">
+            <p id="route-name" class="route-name">Choose a place</p>
+            <span id="sample-badge" class="badge" hidden>Sample route · test data</span>
+          </div>
+          <div class="progress" aria-hidden="true"><div id="progress-bar"></div></div>
+          <p id="step-count" class="step-count"></p>
+          <p id="step-text" class="step-text"></p>
+        </div>
+
+        <div class="mic-row">
+          <button id="btn-mic" class="mic" aria-label="Talk to AwaazSaathi" aria-describedby="mic-state">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span id="mic-label">Listening on its own</span>
+          </button>
+          <p id="mic-state" class="mic-state" data-state="idle">Ready</p>
+          <p class="hint">It listens by itself after every step. To talk at any other time, tap anywhere on the screen (or press <kbd>Space</kbd>). With TalkBack on, double-tap anywhere.</p>
+        </div>
+
+        <div id="token-panel" class="token-panel" hidden>
+          <p><strong>Awaaz Listener is on.</strong> Waiting for number <span id="token-number"></span>. Audio is not saved.</p>
+        </div>
+
+        <details class="demo-panel">
+          <summary>Demo tools (for judges and testers only)</summary>
+          <p class="muted">These help you test without a microphone or a real bank. They are not part of what a blind user does.</p>
+          <form id="type-form" class="row">
+            <label for="type-input" class="sr-only">Type what you would say</label>
+            <input id="type-input" autocomplete="off" placeholder="Type what you'd say, e.g. ho gaya">
+            <button class="btn">Send</button>
+          </form>
+          <div class="row" style="margin-top:10px">
+            <button id="btn-simulate" class="btn btn-ghost">Play a sample token announcement</button>
+          </div>
+        </details>
+
+        <section class="log-wrap" aria-labelledby="log-title">
+          <h2 id="log-title">Conversation <span class="muted">(shown for the demo)</span></h2>
+          <ol id="log" class="log"></ol>
+        </section>
+      </div>
+
+      <p class="safety">AwaazSaathi works alongside your white cane. It does not detect obstacles. Sample routes are made-up test data and have not been walked or checked.</p>
+    </section>
+
+    <!-- ===================== PHONE SIMULATOR ===================== -->
+    <section id="view-phone" class="view" aria-labelledby="phone-title" hidden>
+      <h1 id="phone-title">Phone call (simulated)</h1>
+      <p class="lead">For people with a basic keypad phone. They call a toll-free number and are guided with key presses or by speaking. This screen simulates that call using the same guide engine as the app.</p>
+      <div class="phone">
+        <div class="phone-screen">
+          <p class="phone-caller">AwaazSaathi helpline</p>
+          <p class="phone-num">1800 · sample number</p>
+          <p id="phone-timer" class="phone-timer">Not connected</p>
+          <p id="phone-say" class="phone-say" aria-live="polite"></p>
+          <p id="phone-buffer" class="phone-buffer" aria-live="polite"></p>
+        </div>
+        <div class="keypad" role="group" aria-label="Keypad">
+          <button data-key="1">1<span>next</span></button>
+          <button data-key="2">2<span>repeat</span></button>
+          <button data-key="3">3<span>back</span></button>
+          <button data-key="4">4</button>
+          <button data-key="5">5</button>
+          <button data-key="6">6</button>
+          <button data-key="7">7</button>
+          <button data-key="8">8</button>
+          <button data-key="9">9</button>
+          <button data-key="*">*<span>repeat</span></button>
+          <button data-key="0">0<span>help</span></button>
+          <button data-key="#">#<span>enter</span></button>
+        </div>
+        <div class="phone-actions">
+          <button id="phone-call" class="btn btn-call">Call</button>
+          <button id="phone-speak" class="btn" disabled>Speak</button>
+          <button id="phone-drop" class="btn btn-alert" disabled>Drop call</button>
+        </div>
+      </div>
+      <p class="hint">Try: press Call, press 1 for the bank, then 1 at each step. At the token machine, type 24 and press #. Press Drop call midway, then Call again to resume.</p>
+    </section>
+
+    <!-- ===================== VOLUNTEER ===================== -->
+    <section id="view-volunteer" class="view" aria-labelledby="vol-title" hidden>
+      <h1 id="vol-title">Volunteer: build a route</h1>
+      <p class="lead">A sighted volunteer walks the route once and talks about what they feel, hear and pass. AwaazSaathi turns that into checkpoints and flags anything a blind person couldn't use. For this prototype, start from a sample narration.</p>
+
+      <div class="card">
+        <div class="grid2">
+          <label>Building<input id="vol-building" placeholder="e.g. Head Post Office"></label>
+          <label>Destination<input id="vol-destination" placeholder="e.g. Speed Post counter"></label>
+        </div>
+        <label>Start from a sample narration
+          <select id="vol-sample"><option value="">Choose a sample…</option></select>
+        </label>
+        <label for="vol-text">Narration <span class="muted">(speak it, paste a Wispr Flow transcript, or type. A blank line marks a new checkpoint.)</span></label>
+        <textarea id="vol-text" rows="9"></textarea>
+        <div class="row">
+          <button id="vol-record" class="btn">Record narration</button>
+          <button id="vol-newcp" class="btn" disabled>New checkpoint</button>
+          <button id="vol-convert" class="btn btn-primary">Make checkpoints</button>
+          <span id="vol-ai-note" class="muted"></span>
+        </div>
+      </div>
+
+      <div id="vol-checkpoints"></div>
+      <div id="vol-submit-row" class="row" hidden>
+        <button id="vol-add" class="btn">Add checkpoint</button>
+        <button id="vol-submit" class="btn btn-primary">Submit for review</button>
+        <span id="vol-status" role="status" class="muted"></span>
+      </div>
+    </section>
+
+    <!-- ===================== ADMIN ===================== -->
+    <section id="view-admin" class="view" aria-labelledby="admin-title" hidden>
+      <h1 id="admin-title">Admin: review routes</h1>
+      <p class="lead">Routes go live only after someone checks them. A route with a sight-only cue can't be published until it's fixed.</p>
+      <div id="admin-list"></div>
+    </section>
+
+    <!-- ===================== EVAL ===================== -->
+    <section id="view-eval" class="view" aria-labelledby="eval-title" hidden>
+      <h1 id="eval-title">Eval: does it understand people?</h1>
+      <p class="lead">Test replies in Indian English and Hindi, run through the same reply engine the guide uses. The most important check: "not yet" must never be read as "reached".</p>
+      <p id="eval-summary" class="eval-summary"></p>
+      <div id="eval-by-action" class="chips"></div>
+      <div class="card">
+        <form id="eval-try" class="row">
+          <label for="eval-input" class="sr-only">Try your own sentence</label>
+          <input id="eval-input" placeholder="Try your own sentence, e.g. abhi nahi pahuncha">
+          <button class="btn">Check</button>
+        </form>
+        <p id="eval-try-out" class="muted" aria-live="polite"></p>
+      </div>
+      <div class="table-wrap"><table id="eval-table"><thead><tr><th>Said</th><th>When</th><th>Expected</th><th>Got</th><th><span class="sr-only">Pass</span></th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <!-- ===================== SETTINGS ===================== -->
+    <section id="view-settings" class="view" aria-labelledby="settings-title" hidden>
+      <h1 id="settings-title">Settings</h1>
+      <div class="card stack">
+        <label>Speaking speed <output id="rate-out"></output>
+          <input id="set-rate" type="range" min="0.6" max="1.4" step="0.05">
+        </label>
+        <label>Voice <select id="set-voice"></select></label>
+        <label class="check"><input id="set-autolisten" type="checkbox"> Listen automatically after each step</label>
+        <label class="check"><input id="set-appvoice" type="checkbox"> Use the AwaazSaathi voice (turn off if your screen reader should read the steps instead)</label>
+        <label>Saved contact for help calls <input id="set-contact"></label>
+      </div>
+      <div class="card stack">
+        <h2>Optional: Gemini fallback</h2>
+        <p class="muted">Not needed. The app understands replies offline with its own keyword engine. If you add a Gemini API key, unclear replies and volunteer narrations are also sent to Gemini. The key stays in this browser only.</p>
+        <p id="key-status" class="muted" role="status"></p>
+        <label>Gemini API key <input id="set-key" type="password" autocomplete="off" placeholder="Leave empty to stay fully offline"></label>
+        <label>Model <input id="set-model"></label>
+      </div>
+      <div class="card stack">
+        <h2>Test data</h2>
+        <button id="set-reset" class="btn btn-alert">Reset routes to the sample test data</button>
+        <p id="set-status" class="muted" role="status"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Everything AwaazSaathi says is also announced here for screen readers. -->
+  <div id="spoken" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

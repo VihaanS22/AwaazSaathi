@@ -1,0 +1,270 @@
+// Sample routes (test data). These places are fictional and have NOT been walked
+// or verified. Real routes must be walked by a volunteer and checked by blind
+// testers before anyone relies on them.
+//
+// Every cue is something a blind person can feel, hear or count, and it must be
+// specific to that spot (a padded desk edge, a hollow metal bridge floor),
+// not something heard everywhere in the building (crowds, announcements).
+// wait_action:
+//   "get_token"    -> the user should tell us their token number
+//   "listen_token" -> Awaaz Listener waits for the token to be announced
+
+const step = (s) => ({ hazard: "", wait_action: "", ...s });
+
+export const SAMPLE_ROUTES = [
+  {
+    id: "bank-kyc",
+    building: "City Bank",
+    destination: "KYC counter",
+    keywords: ["bank", "kyc", "city bank"],
+    language: "en-IN",
+    status: "published",
+    sample: true,
+    last_verified: "Not verified (test data)",
+    default_counter: "3",
+    arrival_message: "You've reached counter {counter}.",
+    steps: [
+      step({
+        instruction: "You're at the bank gate. Walk straight on the smooth tiled path until your cane touches the bottom step.",
+        arrival_cue: "your cane touches the bottom step",
+        backup_cue: "a metal railing starts on your right at hand height",
+        overshoot_warning: "If your cane touches a wall and there are no steps, you've drifted. Turn around and walk five paces back.",
+        ask_phrase: "Are these the steps to City Bank?",
+      }),
+      step({
+        instruction: "Climb three steps, holding the metal railing on your right.",
+        arrival_cue: "the railing ends and the ground is flat",
+        backup_cue: "the glass door is one step ahead, and you can feel cool air from the gap under it",
+        overshoot_warning: "If you count more than three steps, stop and hold the railing.",
+        ask_phrase: "Is this the bank door?",
+        hazard: "Steps ahead.",
+      }),
+      step({
+        instruction: "Push the heavy glass door. It opens inward. Step inside onto the rubber mat.",
+        arrival_cue: "a soft rubber mat under your feet",
+        backup_cue: "the door swings shut behind you with a soft thud",
+        overshoot_warning: "If the floor turns hard and smooth again, you've walked past the mat. Take two steps back.",
+        ask_phrase: "Am I inside City Bank?",
+      }),
+      step({
+        instruction: "The token machine is two steps to your right, at waist height. It has one large round button with a raised edge. Press it and take the paper slip. Then tell me your token number.",
+        arrival_cue: "the paper slip is in your hand",
+        backup_cue: "the machine makes a short printing sound when you press the button",
+        overshoot_warning: "If you touch a bench, the machine is two steps behind you on your right.",
+        ask_phrase: "Could you read my token number, please?",
+        wait_action: "get_token",
+      }),
+      step({
+        instruction: "Turn left. The waiting benches start five steps ahead. The first bench has a metal armrest at the end nearest you. Sit there. I'll listen for your number.",
+        arrival_cue: "you're sitting with the metal armrest at your side",
+        backup_cue: "the token speaker is just above and behind the first bench",
+        overshoot_warning: "If you reach the counters, the benches are behind you.",
+        ask_phrase: "Is this the waiting bench?",
+        wait_action: "listen_token",
+      }),
+      step({
+        instruction: "Stand up and walk along the benches, keeping them on your left, about eight steps to the end. Turn right. Counter {counter} is the first counter on your left. It has a small bell on the desk.",
+        arrival_cue: "your hand finds the bell on the desk",
+        backup_cue: "a glass screen with a speaking gap at chest height",
+        overshoot_warning: "If you reach the back wall, you've gone past it. Turn around; the counter is two steps back.",
+        ask_phrase: "Is this counter {counter}?",
+      }),
+    ],
+    return_steps: [
+      step({
+        instruction: "Turn around so the counter is behind you. Walk straight back along the benches, keeping them on your right, until you feel the rubber mat.",
+        arrival_cue: "the rubber mat under your feet",
+        backup_cue: "the glass door is right in front of you",
+        overshoot_warning: "If you touch glass, you're at the door already.",
+        ask_phrase: "Is this the way out?",
+      }),
+      step({
+        instruction: "Pull the glass door towards you and step outside. Go down three steps, holding the railing on your left.",
+        arrival_cue: "flat ground and the railing ends",
+        backup_cue: "the smooth tiled path to the gate",
+        overshoot_warning: "If you count more than three steps, stop and hold the railing.",
+        ask_phrase: "Is this the bank gate?",
+        hazard: "Steps going down.",
+      }),
+    ],
+  },
+  {
+    id: "hospital-eye-opd",
+    building: "District Hospital",
+    destination: "Eye OPD",
+    keywords: ["hospital", "eye", "opd", "doctor"],
+    language: "en-IN",
+    status: "published",
+    sample: true,
+    last_verified: "Not verified (test data)",
+    steps: [
+      step({
+        instruction: "You're at the main hospital gate. Walk straight up the ramp, with the metal handrail on your right.",
+        arrival_cue: "the ramp levels out and the handrail ends",
+        backup_cue: "a doormat with stiff bristles at the top of the ramp",
+        overshoot_warning: "If the ground starts sloping down, you've crossed the ramp. Turn back.",
+        ask_phrase: "Is this the hospital entrance?",
+      }),
+      step({
+        instruction: "Go through the doorway and keep your cane on the wall to your left. After about fifteen steps, the registration counter is on your right. It's a long, chest-high stone counter.",
+        arrival_cue: "your right hand touches the cold stone counter",
+        backup_cue: "the OPD token speaker is directly above the counter",
+        overshoot_warning: "If you hear the lift doors beeping just ahead, you've gone past registration. Go back ten steps.",
+        ask_phrase: "Is this the OPD registration counter?",
+      }),
+      step({
+        instruction: "Keep the wall on your left. Count two openings in the wall, and turn left into the second one.",
+        arrival_cue: "a rubber runner on the corridor floor",
+        backup_cue: "the corridor is narrow enough to touch both walls with your cane",
+        overshoot_warning: "If you count a third opening, you've gone too far. Turn back to the one before it.",
+        ask_phrase: "Is this the corridor to the eye OPD?",
+      }),
+      step({
+        instruction: "Walk to the end of the corridor, about twenty steps. The eye OPD door is straight ahead and has a metal push bar.",
+        arrival_cue: "your hand finds the metal push bar",
+        backup_cue: "the corridor ends with no opening on either side",
+        overshoot_warning: "If you turn a corner, you've missed the door. It's at the dead end.",
+        ask_phrase: "Is this the eye OPD?",
+      }),
+      step({
+        instruction: "Push the door and step in. The waiting chairs are joined in a row on your right, and the first chair is right next to the door. Sit there.",
+        arrival_cue: "you're sitting on the first chair, next to the door",
+        backup_cue: "the nurse's desk is straight ahead, where names are called",
+        overshoot_warning: "If you reach a desk, the chairs are behind you on the right.",
+        ask_phrase: "Is this the eye OPD waiting area?",
+      }),
+    ],
+    return_steps: [],
+  },
+  {
+    id: "station-platform-2",
+    building: "Railway Station",
+    destination: "Platform 2",
+    keywords: ["station", "railway", "train", "platform"],
+    language: "en-IN",
+    status: "published",
+    sample: true,
+    last_verified: "Not verified (test data)",
+    steps: [
+      step({
+        instruction: "You're at the station entrance. Walk straight in and find the raised guide tiles on the floor, the long straight ridges. Follow them with your cane.",
+        arrival_cue: "the ridges change to a square of raised dots",
+        backup_cue: "the metal queue rails of the ticket counters are on your right",
+        overshoot_warning: "If you lose the ridges, stop and sweep your cane left and right to find them.",
+        ask_phrase: "Is this the way to the foot overbridge?",
+      }),
+      step({
+        instruction: "The dots mean a turn. Turn left and follow the ridges about twenty steps to the foot overbridge stairs.",
+        arrival_cue: "your cane touches the first stair",
+        backup_cue: "a handrail on both sides of the stairs",
+        overshoot_warning: "If you hear a train very close, stop. You've reached platform 1. Step back from the edge and turn around.",
+        ask_phrase: "Are these the stairs to the overbridge?",
+        hazard: "Stairs going up. About twenty-four steps, with a landing halfway.",
+      }),
+      step({
+        instruction: "Climb the stairs holding the left rail. At the top, walk straight across the bridge, about thirty steps.",
+        arrival_cue: "the left rail turns down into a second staircase",
+        backup_cue: "the bridge floor is metal and sounds hollow under your feet",
+        overshoot_warning: "If you reach a staircase going up, go back. Platform 2 is the first staircase going down.",
+        ask_phrase: "Do these stairs go down to platform 2?",
+      }),
+      step({
+        instruction: "Go down these stairs holding the left rail. This is platform 2. At the bottom, stop and stay next to the stair rail.",
+        arrival_cue: "flat ground and the end of the stair rail",
+        backup_cue: "a round concrete pillar right beside the bottom of the stairs",
+        overshoot_warning: "Do not walk forward from the stairs. The platform edge is about eight steps ahead.",
+        ask_phrase: "Is this platform 2?",
+        hazard: "Stairs going down. The platform edge is about eight steps ahead of the stairs. Stay next to the stairs.",
+      }),
+    ],
+    return_steps: [],
+  },
+  {
+    id: "airport-checkin",
+    building: "Airport Terminal 1",
+    destination: "Special assistance desk",
+    keywords: ["airport", "flight", "check in", "checkin", "terminal", "assistance"],
+    language: "en-IN",
+    status: "published",
+    sample: true,
+    last_verified: "Not verified (test data)",
+    steps: [
+      step({
+        instruction: "You're at Gate 1 of the departures terminal. Keep your ID and ticket in your hand. Walk five steps to the doorway. The security guard's podium is on your right, at chest height.",
+        arrival_cue: "your hand touches the guard's podium",
+        backup_cue: "the guard asks for your ID and ticket",
+        overshoot_warning: "If you walk through sliding doors and no one has stopped you, stop and say 'ID check please'.",
+        ask_phrase: "Is this the ID check for departures?",
+      }),
+      step({
+        instruction: "After the ID check, walk straight in and find the raised guide tiles, the long straight ridges. Follow them about forty steps.",
+        arrival_cue: "the ridges end in a square of raised dots",
+        backup_cue: "an escalator is humming just to your right",
+        overshoot_warning: "If you reach a security scanner and hear it beep, you've gone past. Turn back about ten steps.",
+        ask_phrase: "Is this the way to check-in row B?",
+      }),
+      step({
+        instruction: "At the dots, turn left into check-in row B. Walk along the metal queue posts on your right, touching each post with your cane. Count four posts.",
+        arrival_cue: "your cane touches the fourth post",
+        backup_cue: "a fabric belt runs at waist height between the posts",
+        overshoot_warning: "If the posts end and you reach a wall, you've passed it. Turn around and count back to the fourth post.",
+        ask_phrase: "Is this check-in row B?",
+      }),
+      step({
+        instruction: "Turn right through the gap after the fourth post. The special assistance desk, counter B4, is straight ahead, about six steps. Its front edge is padded.",
+        arrival_cue: "your hand touches the padded edge of the desk",
+        backup_cue: "a small bell on the left corner of the desk",
+        overshoot_warning: "If you touch a moving baggage belt, step back. The assistance desk is one counter to your left.",
+        ask_phrase: "Is this the special assistance desk?",
+      }),
+    ],
+    return_steps: [],
+  },
+];
+
+// Sample volunteer narrations, as if transcribed from a walk (for example by
+// Wispr Flow). A blank line marks where the volunteer tapped "New checkpoint".
+export const SAMPLE_NARRATIONS = [
+  {
+    id: "post-office",
+    title: "Post Office: gate to Speed Post counter",
+    building: "Head Post Office",
+    destination: "Speed Post counter",
+    text:
+`Okay so I'm at the post office gate. Walk straight on the paved path until your cane hits the two steps. There's a railing on the left.
+
+Go up the two steps. You'll see a big red board saying Speed Post on the right, go towards it.
+
+Inside the door the floor changes to rough tiles. Walk straight and you'll smell the tea stall outside the window on your left.
+
+The Speed Post counter is the third window. Count the windows with your hand along the counter ledge and stop at the third one, and then ask for a form.`,
+  },
+  {
+    id: "pharmacy",
+    title: "Hospital pharmacy: OPD exit to pharmacy window",
+    building: "District Hospital",
+    destination: "Pharmacy window",
+    text:
+`From the eye OPD door turn right and walk with the wall on your right side.
+
+After about twenty steps you'll hear the pharmacy queue, people talking and the token speaker.
+
+The pharmacy window has a metal grill and a small sliding tray at chest height. You know you're there when your hand touches the tray.`,
+  },
+  {
+    id: "metro",
+    title: "Metro station: street entry to ticket gate",
+    building: "MG Road Metro",
+    destination: "Ticket gates",
+    text:
+`At the street entrance there's a lift on the left and escalator straight ahead. Take the lift, it beeps when the door opens.
+
+Press the button for level 1, it's the second button from the bottom. When the door opens walk straight out.
+
+Follow the yellow tactile line on the floor. Look for the green display above the gates.
+
+The ticket gates are a row of waist high barriers. Tap your card on the reader on the right side of the gate, you'll hear a beep and the flaps open.`,
+  },
+];
+
+export const SAMPLE_CONTACT = { name: "Riya (daughter)", phone: "Sample contact" };

@@ -1,0 +1,14 @@
+{
+  "name": "AwaazSaathi",
+  "short_name": "AwaazSaathi",
+  "description": "A voice-first guide for blind and low-vision people through banks, hospitals, stations and airports.",
+  "start_url": "./#/guide",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F5F7FA",
+  "theme_color": "#0B1F3A",
+  "lang": "en-IN",
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
