@@ -1,80 +1,102 @@
-// OPTIONAL layer 2: Gemini fallback for replies the keyword matcher can't
-// place, and for drafting checkpoints from narration. The app works fully
-// without it. A key is only used if the person adds one in Settings; it is
-// stored in this browser and never committed to the repository.
+// Layer 2: AI understanding with Gemini, used only when the offline reply
+// engine isn't sure, or to answer a question in natural words.
 //
-// For a public launch this call should move behind a small server so the key
-// is never in the browser.
+// Where the AI runs, in order:
+//   1. "server"  - our own server holds GEMINI_API_KEY (Docker / node server.mjs)
+//   2. "browser" - a key the person pasted in Settings (for static hosting like GitHub Pages)
+//   3. "off"     - no key anywhere: "AI key not set", the offline engine does everything
+//
+// The repository contains no key.
 
-import { ACTIONS } from "./intent.js";
+import { buildUnderstandPrompt, buildCheckpointPrompt, validateUnderstanding, callAI, AI_ERRORS } from "./ai-prompt.js";
 
-const ALLOWED = new Set(ACTIONS.filter((a) => !["destination", "start"].includes(a)));
+// The keys saved in this browser, as providers for callAI.
+const providers = (settings) => ({
+  gemini: settings.geminiKey ? { key: settings.geminiKey, model: settings.geminiModel } : null,
+  groq: settings.groqKey ? { key: settings.groqKey, model: settings.groqModel } : null,
+});
 
-async function callGemini(settings, prompt) {
-  const model = settings.geminiModel || "gemini-2.5-flash";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 7000);
+export const AI = { mode: "off", model: null, message: "AI key not set: using the offline reply engine.", fails: 0, coolUntil: 0, lastError: "" };
+
+// After two failures in a row, skip AI for 30 seconds so replies aren't
+// delayed while Gemini is busy. The offline engine carries on meanwhile.
+function noteFail(code) {
+  // A reply we couldn't use isn't an outage; only count real failures.
+  if (code !== "invalid_reply") AI.fails += 1;
+  AI.lastError = AI_ERRORS[code] || code || "Gemini didn't answer.";
+  if (AI.fails >= 2) AI.coolUntil = Date.now() + 30_000;
+}
+function noteOk() { AI.fails = 0; AI.lastError = ""; }
+export function aiCooling() { return Date.now() < AI.coolUntil; }
+
+export async function detectAI(settings) {
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: ctrl.signal,
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 },
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
-  } finally {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2500);
+    const res = await fetch("api/health", { signal: ctrl.signal, cache: "no-store" });
     clearTimeout(timer);
+    if (res.ok) {
+      const h = await res.json();
+      if (h.ai) {
+        Object.assign(AI, { mode: "server", model: h.model, message: `AI on: ${h.model} on the server.` });
+        return AI;
+      }
+    }
+  } catch { /* static hosting: no server */ }
+  if (settings.geminiKey || settings.groqKey) {
+    const names = [settings.geminiKey && `Gemini ${settings.geminiModel}`, settings.groqKey && `Groq ${settings.groqModel}`].filter(Boolean).join(", then ");
+    Object.assign(AI, { mode: "browser", model: names, message: `AI on: ${names}, with keys saved in this browser.` });
+  } else {
+    Object.assign(AI, { mode: "off", model: null, message: "AI key not set: using the offline reply engine, which handles the full demo." });
   }
+  return AI;
 }
 
-export function llmEnabled(settings) {
-  return !!settings.geminiKey;
+export function aiOn() { return AI.mode !== "off"; }
+export function aiReady() { return aiOn() && !aiCooling(); }
+
+// Small, safe copies of the steps: only what the model needs.
+function slim(step, lang) {
+  if (!step) return null;
+  const f = (k) => (lang !== "en" && step[lang]?.[k]) || step[k] || "";
+  return { instruction: f("instruction"), arrival_cue: f("arrival_cue"), backup_cue: f("backup_cue"), hazard: f("hazard"), english_instruction: step.instruction };
 }
 
-export async function llmIntent(settings, transcript, current, previous) {
-  if (!llmEnabled(settings)) return null;
-  const prompt = `You help a blind person in India follow walking directions, one checkpoint at a time.
-They may speak Indian English mixed with Hindi words.
-Current step: ${JSON.stringify(current || {})}
-Previous step: ${JSON.stringify(previous || {})}
-The person said: ${JSON.stringify(transcript)}
-
-Pick ONE action from: ${[...ALLOWED].join(", ")}.
-"next" means they reached the current step's arrival cue. "notyet" means they have not reached it yet.
-If it's a question, answer ONLY from the step data above; if the answer isn't there, leave answer empty.
-Never invent directions. If unsure, use "unclear".
-Reply as JSON: {"action": string, "confidence": number 0-1, "answer": string, "token_number": string}`;
-  const r = await callGemini(settings, prompt);
-  if (!r || !ALLOWED.has(r.action)) return null;
-  const confidence = Math.max(0, Math.min(1, Number(r.confidence) || 0));
-  return {
-    action: r.action,
-    confidence,
-    answer: typeof r.answer === "string" && r.answer.trim() ? `From the route: ${r.answer.trim()}` : "",
-    token_number: r.token_number ? String(r.token_number).replace(/\D/g, "") : undefined,
-    text: transcript,
-    source: "gemini",
+export async function aiUnderstand(settings, { transcript, lang, phase, current, previous, routes }) {
+  if (!aiReady()) return null;
+  const payload = {
+    transcript, lang, phase,
+    current: slim(current, lang),
+    previous: slim(previous, lang),
+    routes: phase === "choose" ? routes.map((r) => ({ id: r.id, building: r.building, destination: r.destination, keywords: r.keywords, hi: r.hi })) : undefined,
   };
+  if (AI.mode === "server") {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    try {
+      const res = await fetch("api/understand", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: ctrl.signal });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok || !r.action) { noteFail(r.error); return null; }
+      noteOk();
+      return { ...r, text: transcript, source: r.model || AI.model };
+    } catch { noteFail("timeout"); return null; } finally { clearTimeout(timer); }
+  }
+  const r = await callAI({ ...providers(settings), prompt: buildUnderstandPrompt(payload) });
+  if (r.error) { noteFail(r.error); return null; }
+  noteOk();
+  const v = validateUnderstanding(r.json, { routes: payload.routes });
+  return v ? { ...v, text: transcript, source: `${r.provider} ${r.model}` } : null;
 }
 
-export async function llmCheckpoints(settings, narration) {
-  if (!llmEnabled(settings)) return null;
-  const prompt = `A sighted volunteer walked a route in an Indian building and narrated it. Blank lines mark checkpoints.
-Turn it into checkpoints for a blind person. Use only cues they can feel, hear, smell or count.
-Keep the volunteer's facts; do not invent new landmarks. Leave a field empty if the narration doesn't say.
-Narration:
-${narration}
-
-Reply as JSON: {"checkpoints": [{"instruction": "", "arrival_cue": "", "backup_cue": "", "overshoot_warning": "", "ask_phrase": "", "hazard": ""}]}`;
-  const r = await callGemini(settings, prompt);
-  return Array.isArray(r?.checkpoints) ? r.checkpoints : null;
+export async function aiCheckpoints(settings, narration, lang = "en") {
+  if (!aiOn()) return null;
+  if (AI.mode === "server") {
+    try {
+      const res = await fetch("api/checkpoints", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ narration, lang }) });
+      if (!res.ok) return null;
+      return (await res.json()).checkpoints || null;
+    } catch { return null; }
+  }
+  const r = await callAI({ ...providers(settings), prompt: buildCheckpointPrompt({ narration, lang }), timeoutMs: 20000, budgetMs: 40000, maxTokens: 4000 });
+  return Array.isArray(r.json?.checkpoints) ? r.json.checkpoints : null;
 }

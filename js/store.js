@@ -16,13 +16,17 @@ function write(data) {
 let cache = read();
 
 export const DEFAULT_SETTINGS = {
+  lang: "en",
+  place: "auto",
   rate: 0.95,
   autoListen: true,
   appVoice: true,
   voiceURI: "",
   contactName: SAMPLE_CONTACT.name,
   geminiKey: "",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-3.5-flash-lite",
+  groqKey: "",
+  groqModel: "openai/gpt-oss-20b",
 };
 
 export function getSettings() { return { ...DEFAULT_SETTINGS, ...(cache.settings || {}) }; }
@@ -62,7 +66,7 @@ export function deleteRoute(id) {
 }
 
 export function resetAll() {
-  cache = { settings: cache.settings };
+  cache = { settings: cache.settings, trips: cache.trips };
   write(cache);
 }
 
@@ -74,4 +78,29 @@ export function getPhoneState(maxAgeMs = 30 * 60 * 1000) {
   const p = cache.phone;
   if (!p || Date.now() - p.at > maxAgeMs) return null;
   return p.state;
+}
+
+// ---------- trip log: evidence from real test walks ----------
+export function getTrips() { return Array.isArray(cache.trips) ? cache.trips : []; }
+export function saveTrip(trip) {
+  cache.trips = getTrips().filter((t) => t.id !== trip.id);
+  cache.trips.push(trip);
+  write(cache);
+}
+export function clearTrips() { cache.trips = []; write(cache); }
+
+// ---------- move routes between devices ----------
+export function exportRoutes() {
+  return { app: "AwaazSaathi", version: 1, exportedAt: new Date().toISOString(), userRoutes: cache.userRoutes || [], statusOverrides: cache.statusOverrides || {} };
+}
+export function importRoutes(data) {
+  if (!data || data.app !== "AwaazSaathi" || !Array.isArray(data.userRoutes)) throw new Error("Not an AwaazSaathi routes file");
+  const byId = new Map((cache.userRoutes || []).map((r) => [r.id, r]));
+  for (const r of data.userRoutes) {
+    if (r && typeof r.id === "string" && Array.isArray(r.steps) && r.building) byId.set(r.id, r);
+  }
+  cache.userRoutes = [...byId.values()];
+  cache.statusOverrides = { ...(cache.statusOverrides || {}), ...(data.statusOverrides || {}) };
+  write(cache);
+  return data.userRoutes.length;
 }

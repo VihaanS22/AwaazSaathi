@@ -2,8 +2,10 @@
 // lines: it takes an understood reply (an "intent") and returns what to say
 // next plus a few events. The app and the phone simulator both drive it, so a
 // real telephony provider (Exotel, Twilio) can plug into the same engine later.
+// Everything it says comes from i18n.js, so it speaks English or Hindi.
 
 import { answerFromStep } from "./intent.js";
+import { translate, localise } from "./i18n.js";
 
 const CONFIDENCE_THRESHOLD = 0.7;
 
@@ -11,6 +13,10 @@ export class GuideSession {
   constructor(routes, opts = {}) {
     this.routes = routes;
     this.contact = opts.contact || { name: "your saved contact" };
+    this.lang = opts.lang || "en";
+    // The place this phone is at (e.g. "Scaler School of Technology"), if known
+    // from location or Settings. Then the guide only offers that place's routes.
+    this.place = opts.place || "";
     this.reset();
   }
 
@@ -28,6 +34,9 @@ export class GuideSession {
   }
 
   // ---------- helpers ----------
+  t(key, vars) { return translate(this.lang, key, vars); }
+  loc(obj, field) { return localise(obj, field, this.lang); }
+
   get route() { return this.routes.find((r) => r.id === this.routeId) || null; }
   get steps() {
     const r = this.route;
@@ -40,46 +49,56 @@ export class GuideSession {
     const r = this.route;
     return String(text || "")
       .replaceAll("{counter}", this.counter || r?.default_counter || "")
-      .replaceAll("{token}", this.token || "your number");
+      .replaceAll("{token}", this.token || this.t("yourNumber"));
   }
 
-  askPhrase() { return this.fill(this.step?.ask_phrase || "Excuse me, could you help me find my way?"); }
+  askPhrase() { return this.fill(this.loc(this.step, "ask_phrase") || this.t("defaultAsk")); }
 
+  // A step's text in the current language, ready to speak.
   stepText(i = this.index) {
     const s = this.steps[i];
     if (!s) return "";
     let t = "";
-    if (s.hazard) t += `Careful. ${s.hazard} `;
-    let instr = s.instruction;
+    const hazard = this.loc(s, "hazard");
+    if (hazard) t += this.t("careful", { hazard });
+    let instr = this.loc(s, "instruction");
     if (s.wait_action === "listen_token" && this.token) {
-      instr = instr.replace("your number", `number ${this.token}`);
+      instr = instr.replace(this.t("yourNumber"), this.t("numberX", { token: this.token }));
     }
     t += this.fill(instr);
     // Every ordinary step ends with the same simple question, so the user
     // only ever needs to say "yes" (though "reached", "ho gaya" etc. work too).
-    if (!s.wait_action && !/\bsay\b/i.test(instr)) {
-      t += " Say yes when you're there.";
-    }
+    if (!s.wait_action) t += this.t("sayYesThere");
     return t;
   }
 
+  routeLabel(r, field) { return this.loc(r, field); }
+
   destinationOptions() {
-    const names = [...new Set(this.routes.map((r) => (r.keywords && r.keywords[0]) || r.building.toLowerCase()))];
+    const name = (r) => this.place
+      ? this.loc(r, "spoken_name") || this.loc(r, "destination").toLowerCase()
+      : this.loc(r, "spoken_name") || (r.keywords && r.keywords[0]) || r.building.toLowerCase();
+    const names = [...new Set(this.routes.map(name))];
     if (names.length <= 1) return names.join("");
-    return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+    return `${names.slice(0, -1).join(", ")} ${this.t("or")} ${names[names.length - 1]}`;
   }
 
   status() {
     const r = this.route;
     return {
       phase: this.phase,
-      routeName: r ? `${r.building}: ${this.mode === "return" ? "way back" : r.destination}` : "",
-      sample: !!r?.sample,
+      lang: this.lang,
+      routeName: r ? `${this.loc(r, "building")}: ${this.mode === "return" ? this.t("wayBackLabel") : this.loc(r, "destination")}` : "",
+      sample: !!(r?.sample || r?.testing),
       stepNumber: this.steps.length ? Math.min(this.index + 1, this.steps.length) : 0,
       total: this.steps.length,
-      stepText: this.phase === "arrived" ? "You've arrived." : this.stepText(),
+      stepText: this.phase === "arrived" ? this.t("arrivedLabel") : this.stepText(),
+      whereLabel: this.t("whereLabel"),
       token: this.token,
       listening: this.phase === "step" && this.step?.wait_action === "listen_token",
+      // For the tactile-tile progress strip: which steps carry a hazard.
+      hazards: this.steps.map((st) => !!st.hazard),
+      place: this.place,
     };
   }
 
@@ -88,10 +107,19 @@ export class GuideSession {
     return { say, events, status: this.status() };
   }
 
+  setLang(lang) {
+    this.lang = lang;
+  }
+
   // ---------- conversation ----------
   start() {
     this.reset();
-    return this.out(`Welcome to AwaazSaathi. Where are you going? Say ${this.destinationOptions()}.`);
+    if (this.place) {
+      // Say the place in the current language when the route has it.
+      const r = this.routes.find((x) => x.building === this.place);
+      return this.out(this.t("welcomeAt", { place: (r && this.loc(r, "building")) || this.place, options: this.destinationOptions() }));
+    }
+    return this.out(this.t("welcome", { options: this.destinationOptions() }));
   }
 
   chooseRoute(routeId) {
@@ -102,14 +130,26 @@ export class GuideSession {
     this.counter = null;
     this.phase = "confirmRoute";
     const r = this.route;
-    const sample = r.sample ? " This is a sample route." : "";
-    return this.out(`${r.building}, ${r.destination}, ${r.steps.length} steps.${sample} Say yes to start.`);
+    return this.out(this.t("routeIntro", {
+      building: this.loc(r, "building"),
+      destination: this.loc(r, "destination"),
+      n: r.steps.length,
+      sample: r.sample ? this.t("sample") : r.testing ? this.t("testing") : "",
+    }));
   }
 
   giveStep(prefix = "") {
     const events = ["vibrate"];
     if (this.step?.wait_action === "listen_token") events.push("startListener");
     return this.out(`${prefix}${this.stepText()}`, events);
+  }
+
+  // A way back is offered only when it's recorded, and in Hindi only when
+  // every step of it has Hindi text.
+  hasReturn() {
+    const rs = this.route?.return_steps || [];
+    if (!rs.length) return false;
+    return this.lang === "en" || rs.every((st) => st[this.lang]?.instruction);
   }
 
   advance(prefix = "") {
@@ -119,10 +159,10 @@ export class GuideSession {
       this.phase = "arrived";
       const r = this.route;
       if (this.mode === "return") {
-        return this.out(`${prefix}You're back at the entrance. Trip complete.`, ["vibrate", "stopListener", "arrived"]);
+        return this.out(`${prefix}${this.t("backAtEntrance")}`, ["vibrate", "stopListener", "arrived"]);
       }
-      const msg = this.fill(r.arrival_message || (r.id === "bank-kyc" ? "You've reached counter {counter}." : `You've reached the ${r.destination}.`));
-      return this.out(`${prefix}${msg} Would you like the way back? Say yes or no.`, ["vibrate", "stopListener", "arrived"]);
+      const msg = this.fill(this.loc(r, "arrival_message") || this.t("reachedDest", { destination: this.loc(r, "destination") }));
+      return this.out(`${prefix}${msg}${this.hasReturn() ? this.t("wayBackQ") : this.t("noReturnEnd")}`, ["vibrate", "stopListener", "arrived"]);
     }
     return this.giveStep(prefix);
   }
@@ -130,8 +170,10 @@ export class GuideSession {
   tokenCalled(counter) {
     if (counter) this.counter = String(counter);
     if (!this.counter && this.route?.default_counter) this.counter = this.route.default_counter;
-    const c = this.counter;
-    const prefix = `${this.token ? `Number ${this.token}` : "Your number"} was called${c ? ` for counter ${c}` : ""}. `;
+    const forCounter = this.counter ? this.t("forCounter", { counter: this.counter }) : "";
+    const prefix = this.token
+      ? this.t("numberCalled", { token: this.token, forCounter })
+      : this.t("yourNumberCalled", { forCounter });
     const o = this.advance(prefix);
     o.events = ["stopListener", ...o.events.filter((e) => e !== "stopListener")];
     return o;
@@ -141,31 +183,29 @@ export class GuideSession {
     this.misses += 1;
     if (this.misses >= 2) {
       this.misses = 0;
-      const ask = this.phase === "step" ? ` You can also ask someone nearby: "${this.askPhrase()}"` : "";
-      return this.out(`Let's keep it simple. Just say yes when you're there, or say help.${ask}`, [], { prompt: false });
+      const ask = this.phase === "step" ? this.t("alsoAsk", { ask: this.askPhrase() }) : "";
+      return this.out(`${this.t("keepSimple")}${ask}`, [], { prompt: false });
     }
-    if (kind === "offtopic") {
-      return this.out("I can only help with this route. Say repeat to hear your step.", [], { prompt: false });
-    }
+    if (kind === "offtopic") return this.out(this.t("offtopic"), [], { prompt: false });
     if (this.phase === "step") {
       if (this.step?.wait_action === "listen_token") {
-        return this.out(`Sorry, I didn't get that. I'm still listening for number ${this.token || ""}.`.replace(" .", "."), [], { prompt: false });
+        return this.out(this.t("stillListeningSorry", { token: this.token || "" }), [], { prompt: false });
       }
-      return this.out("Sorry, I didn't catch that. Have you reached it? Say yes or no.", [], { prompt: false });
+      return this.out(this.t("reachedQ"), [], { prompt: false });
     }
-    if (this.phase === "choose") return this.out(`Sorry, where are you going? Say ${this.destinationOptions()}.`, [], { prompt: false });
-    return this.out("Sorry, I didn't get that. Say yes or no.", [], { prompt: false });
+    if (this.phase === "choose") return this.out(this.t("whereGoingSorry", { options: this.destinationOptions() }), [], { prompt: false });
+    return this.out(this.t("yesNoSorry"), [], { prompt: false });
   }
 
   // Low speech-recognition confidence usually means a noisy room.
   noisy() {
     this.misses += 1;
     if (this.misses >= 2) return this.miss("unclear");
-    return this.out("It's noisy here. Just say next, repeat or help, or press a button.", [], { prompt: false });
+    return this.out(this.t("noisy"), [], { prompt: false });
   }
 
   silence() {
-    return this.out("I didn't hear you. Say yes when you're there, or say help.", [], { prompt: false });
+    return this.out(this.t("silence"), [], { prompt: false });
   }
 
   // intent: { action, confidence, token_number, routeId, text, answer }
@@ -173,6 +213,18 @@ export class GuideSession {
     const a = intent.action;
     const lowConfidence = (intent.confidence ?? 1) < CONFIDENCE_THRESHOLD;
 
+    // Switching language works at any moment: "Hindi mein bolo", "English please".
+    if (a === "lang_hi" || a === "lang_en") {
+      this.setLang(a === "lang_hi" ? "hi" : "en");
+      const again = this.phase === "choose"
+        ? this.t("whereGoing", { options: this.destinationOptions() })
+        : this.phase === "step" ? this.stepText() : "";
+      return this.out(`${this.t("langSwitched")} ${again}`.trim(), ["lang"]);
+    }
+
+    if (intent.hedged && lowConfidence && this.phase === "step") {
+      return this.out(this.t("hedgeQ"), [], { prompt: false });
+    }
     if (a === "unclear" || a === "offtopic" || (lowConfidence && a !== "question")) {
       return this.miss(a === "offtopic" ? "offtopic" : "unclear");
     }
@@ -182,44 +234,45 @@ export class GuideSession {
     if (this.phase === "paused") {
       if (["resume", "next", "yes", "repeat"].includes(a)) {
         this.phase = this.pausedPhase || "step";
-        return this.out(`Resuming. ${this.phase === "step" ? this.stepText() : this.lastPrompt}`);
+        return this.out(`${this.t("resuming")}${this.phase === "step" ? this.stepText() : this.lastPrompt}`);
       }
-      return this.out("I'm paused. Say continue when you're ready.", [], { prompt: false });
+      return this.out(this.t("paused"), [], { prompt: false });
     }
     if (a === "start") return this.start();
     if (a === "repeat") return this.out(this.lastPrompt || this.stepText(), [], { prompt: false });
-    if (a === "slower") return this.out(`Okay, slower. ${this.lastPrompt}`, ["slower"], { prompt: false });
-    if (a === "faster") return this.out(`Okay, a bit faster. ${this.lastPrompt}`, ["faster"], { prompt: false });
+    if (a === "slower") return this.out(`${this.t("slower")}${this.lastPrompt}`, ["slower"], { prompt: false });
+    if (a === "faster") return this.out(`${this.t("faster")}${this.lastPrompt}`, ["faster"], { prompt: false });
     if (a === "pause" && this.phase !== "choose") {
       this.pausedPhase = this.phase;
       this.phase = "paused";
-      return this.out("Paused. Say continue when you're ready.", ["stopListener"], { prompt: false });
+      return this.out(this.t("pausedNow"), ["stopListener"], { prompt: false });
     }
-    if (a === "call") {
-      return this.out(`Calling ${this.contact.name} now. In this prototype the call is simulated.`, ["call"], { prompt: false });
-    }
+    if (a === "call") return this.out(this.t("calling", { contact: this.contact.name }), ["call"], { prompt: false });
     if (a === "help") {
       this.helpReturn = this.phase === "help" ? this.helpReturn : this.phase;
       this.phase = "help";
-      return this.out(`Shall I call ${this.contact.name}? Say yes or no.`, [], { prompt: false });
+      return this.out(this.t("callQ", { contact: this.contact.name }), ["help"], { prompt: false });
     }
-    if (a === "ask") {
-      return this.out(`Ask someone nearby: "${this.askPhrase()}"`, [], { prompt: false });
+    if (a === "ask") return this.out(this.t("askNearby", { ask: this.askPhrase() }), [], { prompt: false });
+    // Something blocking the way or not working: stop, don't guess, offer help.
+    // The step stays where it is, so nothing advances by mistake.
+    if (a === "problem") {
+      const hint = this.phase === "step" && this.step ? this.loc(this.step, "backup_cue") : "";
+      return this.out(this.t("problem", { contact: this.contact.name, ask: this.askPhrase(), hint: hint ? this.t("problemHint", { hint: this.fill(hint) }) : "" }), ["problem"], { prompt: false });
     }
+    if (a === "battery") return this.out(this.t("battery", { ask: this.askPhrase() }), ["battery"], { prompt: false });
 
     switch (this.phase) {
       case "help": {
         this.phase = this.helpReturn || "step";
-        if (a === "yes" || a === "next") {
-          return this.out(`Calling ${this.contact.name} now. In this prototype the call is simulated.`, ["call"], { prompt: false });
-        }
-        const tail = this.phase === "step" ? " Say yes when you're there." : "";
-        return this.out(`Okay. You can ask someone nearby: "${this.askPhrase()}"${tail}`, [], { prompt: false });
+        if (a === "yes" || a === "next") return this.out(this.t("calling", { contact: this.contact.name }), ["call"], { prompt: false });
+        const tail = this.phase === "step" ? this.t("sayYesThere") : "";
+        return this.out(`${this.t("okAsk", { ask: this.askPhrase() })}${tail}`, [], { prompt: false });
       }
 
       case "choose": {
         if (a === "destination" && intent.routeId) return this.chooseRoute(intent.routeId);
-        return this.out(`Where are you going? Say ${this.destinationOptions()}.`);
+        return this.out(this.t("whereGoing", { options: this.destinationOptions() }));
       }
 
       case "confirmRoute": {
@@ -230,49 +283,52 @@ export class GuideSession {
         }
         if (a === "no") return this.start();
         if (a === "destination") return this.chooseRoute(intent.routeId);
-        return this.out("Say yes to start, or no to pick another place.");
+        return this.out(this.t("startOrNo"));
       }
 
       case "confirmToken": {
         if (a === "yes" || a === "next") {
           this.phase = "step";
-          return this.advance(`Okay, number ${this.token}. `);
+          return this.advance(this.t("okNumber", { token: this.token }));
         }
         if (a === "token" && intent.token_number) {
           this.token = intent.token_number;
-          return this.out(`Token ${this.token}, is that right?`);
+          return this.out(this.t("tokenRight", { token: this.token }));
         }
         if (a === "no" || a === "notyet") {
           this.token = null;
           this.phase = "step";
-          return this.out("Okay. Tell me the number on your token again.");
+          return this.out(this.t("tokenAgain"));
         }
-        return this.out(`Is your token number ${this.token}? Say yes or no.`);
+        return this.out(this.t("tokenIs", { token: this.token }));
       }
 
       case "lost": {
         if (a === "yes" || a === "next") {
           this.phase = "step";
-          return this.giveStep("Good. From there: ");
+          return this.giveStep(this.t("fromThere"));
         }
         this.phase = "step";
-        return this.out(`Okay, stay where you are. Ask someone nearby: "${this.askPhrase()}" Or say help, and I'll call ${this.contact.name}.`);
+        return this.out(this.t("stayAsk", { ask: this.askPhrase(), contact: this.contact.name }));
       }
 
       case "arrived": {
-        if (a === "no") return this.out("Okay. Trip complete. Say new trip when you want to go somewhere else.");
+        if (a === "no") return this.out(this.t("tripComplete"), ["tripDone"]);
+        // Already back at the entrance: the trip is over, there's no "way back" to offer.
+        if (this.mode === "return" && a !== "destination") return this.out(this.t("tripComplete"), ["tripDone"]);
         if (a === "return" || a === "yes") {
           const r = this.route;
-          if (r?.return_steps?.length && this.mode === "outbound") {
+          if (this.hasReturn() && this.mode === "outbound") {
             this.mode = "return";
             this.index = 0;
             this.phase = "step";
-            return this.giveStep("Okay, the way back. ");
+            return this.giveStep(this.t("wayBackStart"));
           }
-          return this.out(`The way back isn't recorded for this route yet. You can ask someone nearby: "Which way is the exit, please?"`);
+          return this.out(this.t("noWayBack"), ["tripDone"]);
         }
         if (a === "destination" && intent.routeId) return this.chooseRoute(intent.routeId);
-        return this.out("You've arrived. Would you like the way back? Say yes or no.");
+        if (this.mode === "outbound" && !this.hasReturn()) return this.out(`${this.t("arrivedLabel")}${this.t("noReturnEnd")}`);
+        return this.out(this.t("arrivedQ"));
       }
 
       case "step":
@@ -293,58 +349,63 @@ export class GuideSession {
           this.token = intent.token_number;
           if (waitingForToken) {
             this.phase = "confirmToken";
-            return this.out(`Token ${this.token}, is that right?`);
+            return this.out(this.t("tokenRight", { token: this.token }));
           }
         }
-        if (listening) return this.out(`I'm listening for number ${this.token}.`, [], { prompt: false });
+        if (listening) return this.out(this.t("listeningFor", { token: this.token }), [], { prompt: false });
         return this.advance();
 
       case "yes":
       case "next":
-        if (waitingForToken && !this.token) {
-          return this.out(`What's the number on your token? If you can't read it, ask someone nearby: "${this.askPhrase()}"`);
-        }
-        if (listening) {
-          return this.out(`Good. Wait there. I'm listening for number ${this.token || "on your token"}. Say my number if you hear it first.`, [], { prompt: false });
-        }
+        if (waitingForToken && !this.token) return this.out(this.t("askTokenNumber", { ask: this.askPhrase() }));
+        if (listening) return this.out(this.t("waitThere", { token: this.token || "" }), [], { prompt: false });
         return this.advance();
 
       case "heard":
         if (listening) return this.tokenCalled();
-        return this.out("Okay. Let's finish this step first.", [], { prompt: false });
+        return this.out(this.t("finishStep"), [], { prompt: false });
 
       case "notyet":
       case "no":
-        if (listening) return this.out("Okay. I'm still listening for your number.", [], { prompt: false });
-        return this.out("Okay, take your time. Say yes when you get there. If you can't find it, say I'm lost.", [], { prompt: false });
+        if (listening) return this.out(this.t("stillListening"), [], { prompt: false });
+        return this.out(this.t("takeTime"), ["notyet"], { prompt: false });
 
       case "overshoot":
-        return this.out(`${this.fill(s?.overshoot_warning || "Stop where you are.")} Then say yes when you're back on track.`, [], { prompt: false });
+        return this.out(`${this.fill(this.loc(s, "overshoot_warning") || this.t("stopWhere"))}${this.t("backOnTrack")}`, ["overshoot"], { prompt: false });
 
       case "back":
         if (this.index > 0) {
           this.index -= 1;
-          return this.giveStep("Going back one step. ");
+          return this.giveStep(this.t("goingBack"));
         }
-        return this.out(`This is the first step. ${this.stepText()}`);
+        return this.out(`${this.t("firstStep")}${this.stepText()}`);
 
       case "lost": {
         this.phase = "lost";
-        const prev = this.index > 0 ? this.steps[this.index - 1].arrival_cue : "the entrance where you started";
-        return this.out(`Okay, let's stop here. Don't worry. The last place you were sure of was where ${this.fill(prev).replace(/^the entrance/, "you were at the entrance")}. Can you get back there? Say yes or no.`, ["stopListener"]);
+        const prev = (this.index > 0 && this.fill(this.loc(this.steps[this.index - 1], "arrival_cue"))) || this.t("lostStart");
+        return this.out(this.t("lost", { prev }), ["stopListener", "lost"]);
       }
 
       case "question": {
-        const answer = intent.answer || answerFromStep(intent.text, s, { stepNumber: this.index + 1, total: this.steps.length });
+        const local = {
+          instruction: this.loc(s, "instruction"),
+          hazard: this.loc(s, "hazard"),
+          arrival_cue: this.loc(s, "arrival_cue"),
+          backup_cue: this.loc(s, "backup_cue"),
+        };
+        const answer = intent.answer || answerFromStep(intent.text, local, {
+          stepNumber: this.index + 1, total: this.steps.length, prefix: this.t("fromRoute"), t: (k, v) => this.t(k, v),
+          knowWhen: this.t("knowWhen"), anotherSign: this.t("anotherSign"),
+        });
         if (answer) return this.out(this.fill(answer), [], { prompt: false });
-        return this.out(`I don't have that detail for this step. You could ask someone nearby: "${this.askPhrase()}"`, [], { prompt: false });
+        return this.out(this.t("noDetail", { ask: this.askPhrase() }), [], { prompt: false });
       }
 
       case "return":
-        return this.out("Let's finish this route first. Say repeat to hear your step.", [], { prompt: false });
+        return this.out(this.t("finishFirst"), [], { prompt: false });
 
       case "destination":
-        return this.out("You're in the middle of a route. Say new trip to pick another place.", [], { prompt: false });
+        return this.out(this.t("midRoute"), [], { prompt: false });
 
       default:
         return this.miss("unclear");
@@ -353,8 +414,8 @@ export class GuideSession {
 
   // ---------- phone simulator support ----------
   toJSON() {
-    const { phase, routeId, index, mode, token, counter, pausedPhase, lastPrompt } = this;
-    return { phase, routeId, index, mode, token, counter, pausedPhase, lastPrompt };
+    const { phase, routeId, index, mode, token, counter, pausedPhase, lastPrompt, lang } = this;
+    return { phase, routeId, index, mode, token, counter, pausedPhase, lastPrompt, lang };
   }
 
   restore(state) {

@@ -1,0 +1,15 @@
+{
+  "name": "awaazsaathi",
+  "version": "1.0.0",
+  "description": "Voice-first indoor checkpoint guide for blind and low-vision people in India",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs",
+    "test": "node test/eval.mjs && node test/hindi-walk.mjs && node test/phrase-walk.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -11,7 +11,7 @@ let fail = 0;
 const byAction = {};
 for (const c of EVAL_CASES) {
   const r = parseIntent(c.text, { phase: c.phase, routes: SAMPLE_ROUTES, expectNumber: c.expectNumber });
-  const ok = r.action === c.expect && (!c.token || r.token_number === c.token);
+  const ok = r.action === c.expect && (!c.token || r.token_number === c.token) && (!c.hedged || (r.hedged && r.confidence < 0.7));
   byAction[c.expect] ??= { ok: 0, n: 0 };
   byAction[c.expect].n++;
   if (ok) byAction[c.expect].ok++;

@@ -1,3 +1,4 @@
+import { withHindi } from "./data-hi.js";
 // Sample routes (test data). These places are fictional and have NOT been walked
 // or verified. Real routes must be walked by a volunteer and checked by blind
 // testers before anyone relies on them.
@@ -11,7 +12,7 @@
 
 const step = (s) => ({ hazard: "", wait_action: "", ...s });
 
-export const SAMPLE_ROUTES = [
+const ROUTES_EN = [
   {
     id: "bank-kyc",
     building: "City Bank",
@@ -65,7 +66,7 @@ export const SAMPLE_ROUTES = [
       step({
         instruction: "Stand up and walk along the benches, keeping them on your left, about eight steps to the end. Turn right. Counter {counter} is the first counter on your left. It has a small bell on the desk.",
         arrival_cue: "your hand finds the bell on the desk",
-        backup_cue: "a glass screen with a speaking gap at chest height",
+        backup_cue: "a cool glass partition with a speaking gap at chest height",
         overshoot_warning: "If you reach the back wall, you've gone past it. Turn around; the counter is two steps back.",
         ask_phrase: "Is this counter {counter}?",
       }),
@@ -134,7 +135,37 @@ export const SAMPLE_ROUTES = [
         ask_phrase: "Is this the eye OPD waiting area?",
       }),
     ],
-    return_steps: [],
+    return_steps: [
+      step({
+        instruction: "Stand up. The door is right beside the first chair. Pull it towards you and step out into the corridor.",
+        arrival_cue: "the rubber runner is under your feet again",
+        backup_cue: "the door swings shut behind you",
+        overshoot_warning: "If you touch the nurse's desk, you've turned the wrong way. The door is next to the first chair.",
+        ask_phrase: "Is this the way out of the eye OPD?",
+      }),
+      step({
+        instruction: "Walk straight down the corridor, about twenty steps, until the rubber runner ends.",
+        arrival_cue: "the runner ends and the corridor opens out on both sides",
+        backup_cue: "you can no longer touch both walls with your cane",
+        overshoot_warning: "If you touch a wall straight ahead, you've reached the main corridor. Stop there.",
+        ask_phrase: "Is this the main corridor?",
+      }),
+      step({
+        instruction: "Turn right into the main corridor and keep your cane on the wall to your right. Walk past the registration counter on your left, about twenty-five steps, to the main doorway.",
+        arrival_cue: "your feet find the bristly doormat at the doorway",
+        backup_cue: "the OPD token speaker is above the counter on your left as you pass it",
+        overshoot_warning: "If you hear the lift doors beeping close by, you've turned the wrong way. Turn around.",
+        ask_phrase: "Is this the way out of the hospital?",
+      }),
+      step({
+        instruction: "Step over the doormat and walk down the ramp, holding the metal handrail on your left.",
+        arrival_cue: "the ramp levels out and the handrail ends",
+        backup_cue: "you can hear traffic at the main gate",
+        overshoot_warning: "If the handrail ends and the ground still slopes, slow down. The ramp is nearly over.",
+        ask_phrase: "Is this the main hospital gate?",
+        hazard: "Ramp going down.",
+      }),
+    ],
   },
   {
     id: "station-platform-2",
@@ -177,7 +208,38 @@ export const SAMPLE_ROUTES = [
         hazard: "Stairs going down. The platform edge is about eight steps ahead of the stairs. Stay next to the stairs.",
       }),
     ],
-    return_steps: [],
+    return_steps: [
+      step({
+        instruction: "Turn around to face the stairs. Climb them holding the rail on your right.",
+        arrival_cue: "the rail levels out at the top",
+        backup_cue: "the bridge floor is metal and sounds hollow under your feet",
+        overshoot_warning: "Stay next to the stairs. Never step towards the platform edge.",
+        ask_phrase: "Are these the stairs to the overbridge?",
+        hazard: "Stairs going up. About twenty-four steps, with a landing halfway.",
+      }),
+      step({
+        instruction: "Walk straight across the bridge, about thirty steps, to the first staircase going down on your right.",
+        arrival_cue: "the right rail turns down into a staircase",
+        backup_cue: "the hollow metal floor ends at the top step",
+        overshoot_warning: "If the bridge ends at a wall, you've gone past it. Turn back to the last staircase.",
+        ask_phrase: "Do these stairs go down to the station entrance?",
+      }),
+      step({
+        instruction: "Go down the stairs holding the right rail. At the bottom, find the raised guide tiles and follow the ridges about twenty steps.",
+        arrival_cue: "the ridges change to a square of raised dots",
+        backup_cue: "the station announcements sound louder and closer",
+        overshoot_warning: "If you lose the ridges, stop and sweep your cane left and right to find them.",
+        ask_phrase: "Is this the way to the station exit?",
+        hazard: "Stairs going down.",
+      }),
+      step({
+        instruction: "At the dots, turn right and follow the ridges straight out to the station entrance.",
+        arrival_cue: "the ridges end and you can feel outside air",
+        backup_cue: "the metal queue rails of the ticket counters pass on your left",
+        overshoot_warning: "If you reach a staircase, you've turned the wrong way. Go back to the dots.",
+        ask_phrase: "Is this the station entrance?",
+      }),
+    ],
   },
   {
     id: "airport-checkin",
@@ -218,13 +280,62 @@ export const SAMPLE_ROUTES = [
         ask_phrase: "Is this the special assistance desk?",
       }),
     ],
-    return_steps: [],
+    return_steps: [
+      step({
+        instruction: "Turn around so the desk is behind you. Walk about six steps back to the gap beside the fourth queue post, and go through it.",
+        arrival_cue: "your cane touches the fourth post",
+        backup_cue: "the fabric belt between the posts is at waist height",
+        overshoot_warning: "If you touch a wall, you've walked past the gap. Turn back two steps.",
+        ask_phrase: "Is this the way out of row B?",
+      }),
+      step({
+        instruction: "Turn left and walk along the queue posts, keeping them on your left, to the end of row B. Keep going straight until you feel the square of raised dots.",
+        arrival_cue: "a square of raised dots under your feet",
+        backup_cue: "the queue posts have ended",
+        overshoot_warning: "If you hear a security scanner beep, you've gone too far. Turn back a few steps.",
+        ask_phrase: "Is this the main walkway?",
+      }),
+      step({
+        instruction: "At the dots, turn right and follow the ridges about forty steps, back towards the entrance doors.",
+        arrival_cue: "the ridges end near the sliding doors",
+        backup_cue: "an escalator is humming just to your left",
+        overshoot_warning: "If you lose the ridges, stop and sweep your cane left and right to find them.",
+        ask_phrase: "Is this the way out of the terminal?",
+      }),
+      step({
+        instruction: "Tell the guard at the doors that you need to go back out. At most airports you leave by a separate exit, and the guard will walk you or point you there.",
+        arrival_cue: "you're outside the terminal, with traffic sounds ahead",
+        backup_cue: "the air changes from cool to warm",
+        overshoot_warning: "Don't walk out of the doors on your own. Wait for the guard.",
+        ask_phrase: "Could you help me to the exit, please?",
+      }),
+    ],
   },
 ];
+
+export const SAMPLE_ROUTES = withHindi(ROUTES_EN);
 
 // Sample volunteer narrations, as if transcribed from a walk (for example by
 // Wispr Flow). A blank line marks where the volunteer tapped "New checkpoint".
 export const SAMPLE_NARRATIONS = [
+  {
+    id: "scaler-template",
+    title: "Scaler: main gate to classroom (template to fill in on site)",
+    building: "Scaler School of Technology",
+    destination: "Classroom",
+    short: "Scaler",
+    hi: { building: "स्केलर स्कूल ऑफ़ टेक्नोलॉजी", destination: "क्लासरूम", spoken_name: "स्केलर" },
+    text:
+`I'm at the main gate. [What's under your feet: tar, tiles, paving stones? What can a cane or hand follow from here: a kerb, a wall, a railing? Walk until something changes, and say what it is and roughly how many steps it took.]
+
+[Security desk or turnstile. Which side is it on? What do you touch or hear when you reach it: a metal barrier, a beep, a mat? What does the person say to the guard?]
+
+[Entrance to the building. Are there steps or a ramp? How many steps, and which side is the railing? Is the door push or pull, heavy or automatic? What changes underfoot once you're inside?]
+
+[Inside. Which way do you turn? Follow a wall and count doors, pillars or benches. If there's a lift, which side are its buttons, and do they have raised numbers or Braille? Which floor?]
+
+[The classroom door. What makes this door different from the ones before it: a door stop, the handle shape, a water cooler humming beside it, the number of doors from the corner? You know you're there when ... ]`,
+  },
   {
     id: "post-office",
     title: "Post Office: gate to Speed Post counter",

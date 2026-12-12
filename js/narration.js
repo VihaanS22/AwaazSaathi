@@ -25,6 +25,7 @@ function clauseAfter(sentence, re) {
 export function flagsFor(cp) {
   const flags = [];
   const all = [cp.instruction, cp.arrival_cue, cp.backup_cue].join(" ");
+  if (/[\[\]]/.test(all)) flags.push({ kind: "placeholder", text: "Still has template text in [brackets]. Replace it with what you actually find on site." });
   const visual = all.match(VISUAL);
   if (visual) flags.push({ kind: "visual", text: `Needs sight ("${visual[0]}"). Add something the person can feel, hear or count instead.` });
   if (!cp.arrival_cue) flags.push({ kind: "arrival", text: "No arrival cue. How will the person know they've reached this point?" });
