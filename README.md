@@ -28,7 +28,7 @@ AwaazSaathi (आवाज़ साथी, "a companion in your voice") covers t
 
 **Help when something goes wrong.** "I'm lost" takes you back to the last checkpoint you were sure of. "The door is locked" or "the lift isn't working" gets a calm stop and a line to ask someone nearby. "I fell" or "help me" goes straight to calling your contact, with a map link to where you are. If your battery is low, it gives you a short line to ask a passer-by for help.
 
-**It knows which building you're in.** When you're within 300 metres of a saved entrance, the guide says "You're at Scaler School of Technology" and offers only that building's routes. It uses location only for that: phone GPS is off by 5–20 metres, wider than a corridor, so inside the building the checkpoints you can feel do the guiding. Tracking stops when you close the guide, and you can turn it off in Settings.
+**It knows which building you're in.** When you're within 300 metres of a saved entrance, it offers only that building's saved routes. It uses location only for that: phone GPS is off by 5–20 metres, wider than a corridor, so inside the building the checkpoints you can feel do the guiding. Tracking stops when you close the guide, and you can turn it off in Settings.
 
 **Anyone can map a building, in about half an hour.** A sighted volunteer walks the route once and talks: "next checkpoint" starts a new one and "stop recording" finishes. They can also paste a Wispr Flow transcript or type. AwaazSaathi turns the narration into checkpoints and spots the waiting steps on its own (get a token, wait for your number, go to your counter). It flags anything that depends on sight ("the blue sign"), has no backup cue or still has template text, and nothing goes live until someone approves it in Admin. Volunteers can add Hindi text, a way back and a counter layout, and routes can be moved between phones as a file.
 
@@ -53,37 +53,6 @@ The checkpoint engine is a small state machine: choosing a destination, confirmi
 
 When the AI does answer, it returns structured JSON, which we check before using. These guard rails lower the risk of a wrong answer but can't remove it completely, which is why the AI can never move anyone forward on its own.
 
-## Run it on your computer
-
-You need Node 18 or later. There are no packages to install, and no keys or `.env` file are needed to start.
-
-```bash
-git clone https://github.com/VihaanS22/AwaazSaathi.git
-cd AwaazSaathi
-npm start
-```
-
-Open **http://localhost:3000** in Chrome or Edge and allow the microphone.
-
-| Command | What it does |
-| --- | --- |
-| `npm start` | Runs the app on port 3000 |
-| `npm run dev` | Same, but restarts when you edit `server.mjs` |
-| `npm test` | Runs the 125 reply tests, a full Hindi trip, trips using only spoken phrases, counters decided on the day, and token announcements |
-
-**AI (optional):** copy `.env.example` to `.env`, add `GEMINI_API_KEY` and/or `GROQ_API_KEY`, and run `npm start` again. Without a key, the reply engine handles everything and the app says "AI key not set".
-
-**Docker (optional):** `docker compose up --build` runs the same server on port 3000.
-
-## How the live demo is hosted
-
-Nobody should have to paste an API key into their phone, so the demo lives in two places:
-
-- **GitHub Pages** serves the app, so it opens instantly from a QR code.
-- **A small server on Render** (`server.mjs`) holds the AI key and answers `/api/understand` and `/api/checkpoints`. The key never reaches anyone's phone. The server only accepts calls from the app's own site, limits how many calls each phone can make, and times out slow AI answers.
-
-The app finds the server through `js/config.js`. A free Render server sleeps when nobody has used it for a while and takes up to a minute to wake. Opening the app wakes it. Until it answers, the reply engine handles everything, and the AI joins in by itself once the server is up.
-
 ## Adding a route
 
 1. Stand at the entrance and tap **Save this spot as the start** (it waits for a precise reading).
@@ -93,46 +62,12 @@ The app finds the server through `js/config.js`. A free Render server sleeps whe
 
 [TESTING.md](TESTING.md) has the on-site recording template and how to run a safe test walk, with someone walking beside the tester.
 
-## Project structure
 
-```text
-index.html           app screens
-styles.css           accessible layout and the station-board design
-server.mjs           static server and AI endpoints (no packages)
-js/
-  app.js             connects the screens, speech, AI and navigation
-  engine.js          checkpoint state machine, shared with the phone simulator
-  intent.js          reply engine: rules, "but" and negation checks
-  translit.js        Hindi to Hinglish, and spoken numbers
-  counter.js         tokens, counters and counter layouts
-  announce.js        Awaaz Listener: matching token announcements
-  ai-prompt.js       AI prompts, provider calls and answer checks
-  llm.js             choosing between the server, browser keys and offline
-  narration.js       turning narration into checkpoints, and the sight-only checker
-  speech.js          speech recognition, speaking and vibration
-  location.js        recognising the building, live location
-  config.js          address of the hosted AI server
-  store.js           routes, settings and trips saved on the device
-  i18n.js            English and Hindi spoken lines
-  data.js            sample routes and counter layouts
-  data-hi.js         Hindi route text
-  eval-cases.js      labelled test replies
-test/                automated tests and scripted trips
-sw.js                offline caching
-TESTING.md           recording routes and running field tests
-```
+## Scope for Improvement
 
-It's deliberately small: HTML, CSS, plain JavaScript, Node.js and the browser's own speech tools, with Gemini and Groq as optional extras.
-
-## What we know, and what we don't yet
-
-The tests check how the software behaves. They don't prove that a route is safe to walk, or how well speech recognition works in a crowded hall. That needs real trials, and the Results screen exists to collect them.
-
-Still to do:
-
-- Walk real routes with blind users and orientation and mobility trainers, and fix what they find.
+- Test with a wider audience and market to understand risks better.
 - Make listening more reliable in noisy halls and with different accents.
-- Add Kannada and more Indian languages, with checked route translations.
+- Add more Indian languages, with checked route translations.
 - Move routes from each phone's storage to a shared, signed-in database.
 - Connect the phone simulator to a real helpline number.
 
