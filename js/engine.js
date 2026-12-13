@@ -1,11 +1,8 @@
-// The checkpoint engine. It knows nothing about screens, microphones or phone
-// lines: it takes an understood reply (an "intent") and returns what to say
-// next plus a few events. The app and the phone simulator both drive it, so a
-// real telephony provider (Exotel, Twilio) can plug into the same engine later.
-// Everything it says comes from i18n.js, so it speaks English or Hindi.
+// The checkpoint engine.
 
 import { answerFromStep } from "./intent.js";
 import { translate, localise } from "./i18n.js";
+import { counterLeg, backLeg, findCounter, resolveCounter } from "./counter.js";
 
 const CONFIDENCE_THRESHOLD = 0.7;
 
@@ -27,6 +24,8 @@ export class GuideSession {
     this.mode = "outbound";
     this.token = null;
     this.counter = null;
+    this.pendingRow = null; // "counter B" said, waiting for which B
+    this.transfer = null; // steps for moving on from one counter to the next
     this.misses = 0;
     this.pausedPhase = null;
     this.lastPrompt = "";
@@ -41,9 +40,20 @@ export class GuideSession {
   get steps() {
     const r = this.route;
     if (!r) return [];
-    return this.mode === "return" ? r.return_steps || [] : r.steps;
+    if (this.mode === "return") {
+      // From a counter, the way back starts by returning to the waiting area.
+      const back = r.counters && this.counter ? backLeg(r.counters, this.counter) : null;
+      return back ? [back, ...(r.return_steps || [])] : r.return_steps || [];
+    }
+    return this.transfer || r.steps;
   }
-  get step() { return this.steps[this.index] || null; }
+  // The "go to your counter" step is built on the spot once the counter is known.
+  get step() {
+    const raw = this.steps[this.index] || null;
+    if (raw?.wait_action === "go_counter" && this.counter) return counterLeg(this.route?.counters, this.counter) || raw;
+    return raw;
+  }
+  get rawStep() { return this.steps[this.index] || null; }
 
   fill(text) {
     const r = this.route;
@@ -56,16 +66,20 @@ export class GuideSession {
 
   // A step's text in the current language, ready to speak.
   stepText(i = this.index) {
-    const s = this.steps[i];
+    const s = i === this.index ? this.step : this.steps[i];
     if (!s) return "";
     let t = "";
     const hazard = this.loc(s, "hazard");
     if (hazard) t += this.t("careful", { hazard });
     let instr = this.loc(s, "instruction");
+    if (s.wait_action === "go_counter") return this.pendingRow ? this.t("whichInRow", this.pendingRow) : this.t("whichCounter");
     if (s.wait_action === "listen_token" && this.token) {
       instr = instr.replace(this.t("yourNumber"), this.t("numberX", { token: this.token }));
     }
     t += this.fill(instr);
+    // Steps recorded by volunteers may not say what to do next; add it.
+    if (s.wait_action === "get_token" && !/(tell me|bataiye|बताइए|बताएँ|बताओ)/i.test(instr)) t += this.t("tellToken");
+    if (s.wait_action === "listen_token" && !/(listen|called|सुन|बुलाया|बुलाए)/i.test(instr)) t += this.t("listenNote");
     // Every ordinary step ends with the same simple question, so the user
     // only ever needs to say "yes" (though "reached", "ho gaya" etc. work too).
     if (!s.wait_action) t += this.t("sayYesThere");
@@ -74,11 +88,12 @@ export class GuideSession {
 
   routeLabel(r, field) { return this.loc(r, field); }
 
-  destinationOptions() {
+  // Only used after a miss, as a few examples, never as the full list.
+  destinationOptions(max = 3) {
     const name = (r) => this.place
       ? this.loc(r, "spoken_name") || this.loc(r, "destination").toLowerCase()
       : this.loc(r, "spoken_name") || (r.keywords && r.keywords[0]) || r.building.toLowerCase();
-    const names = [...new Set(this.routes.map(name))];
+    const names = [...new Set(this.routes.map(name))].slice(0, max);
     if (names.length <= 1) return names.join("");
     return `${names.slice(0, -1).join(", ")} ${this.t("or")} ${names[names.length - 1]}`;
   }
@@ -122,12 +137,16 @@ export class GuideSession {
     return this.out(this.t("welcome", { options: this.destinationOptions() }));
   }
 
-  chooseRoute(routeId) {
+  chooseRoute(routeId, counter) {
     this.routeId = routeId;
     this.index = 0;
     this.mode = "outbound";
     this.token = null;
     this.counter = null;
+    // "I have to go to counter B4 at the passport office": keep the counter.
+    const c = String(counter || "").toUpperCase();
+    if (c && this.route?.counters && findCounter(this.route.counters, c)) this.counter = c;
+    this.transfer = null;
     this.phase = "confirmRoute";
     const r = this.route;
     return this.out(this.t("routeIntro", {
@@ -162,13 +181,75 @@ export class GuideSession {
         return this.out(`${prefix}${this.t("backAtEntrance")}`, ["vibrate", "stopListener", "arrived"]);
       }
       const msg = this.fill(this.loc(r, "arrival_message") || this.t("reachedDest", { destination: this.loc(r, "destination") }));
-      return this.out(`${prefix}${msg}${this.hasReturn() ? this.t("wayBackQ") : this.t("noReturnEnd")}`, ["vibrate", "stopListener", "arrived"]);
+      const after = r.counters && this.counter ? this.t("anotherCounterQ") : this.hasReturn() ? this.t("wayBackQ") : this.t("noReturnEnd");
+      return this.out(`${prefix}${msg}${after}`, ["vibrate", "stopListener", "arrived"]);
     }
     return this.giveStep(prefix);
   }
 
+  // The person (or the AI) named their counter.
+  setCounter(name, token) {
+    // "P55 counter B": keep the token too, if we didn't have it yet.
+    if (token && !this.token) this.token = String(token);
+    const res = resolveCounter(this.route?.counters, name);
+    if (res.unknown) return this.out(name ? this.t("unknownCounter", { counter: String(name).toUpperCase() }) : this.t("whichCounter"));
+    if (res.row) {
+      // "counter B" when there are several B counters: ask which number.
+      this.pendingRow = { prefix: res.row, example: res.example };
+      return this.out(this.t("whichInRow", this.pendingRow));
+    }
+    const c = res.counter;
+    this.pendingRow = null;
+    this.counter = c;
+    if (this.goNowPending) return this.goNow(c);
+    if (this.rawStep?.wait_action === "go_counter") return this.giveStep(this.t("okCounter", { counter: c }));
+    // Waiting to be called and they tell us their counter: they've been called.
+    if (this.rawStep?.wait_action === "listen_token") return this.tokenCalled(c);
+    if (token) return this.out(this.t("tokenCounterNoted", { token: this.token, counter: c }), [], { prompt: false });
+    return this.out(this.t("counterNoted", { counter: c }), [], { prompt: false });
+  }
+
+  // The desk said "go straight to counter A3": skip the waiting and go.
+  goNow(name) {
+    const r = this.route;
+    const at = this.steps.findIndex((st) => st.wait_action === "go_counter");
+    if (!r?.counters || at < 0) return this.out(this.t("noCounterLayout"));
+    const res = name ? resolveCounter(r.counters, name) : this.counter ? { counter: this.counter } : null;
+    if (!res) { this.goNowPending = true; return this.out(this.t("whichCounter")); }
+    if (res.row) { this.goNowPending = true; this.pendingRow = { prefix: res.row, example: res.example }; return this.out(this.t("whichInRow", this.pendingRow)); }
+    if (res.unknown) return this.out(this.t("unknownCounter", { counter: String(name).toUpperCase() }));
+    const c = res.counter;
+    this.counter = c;
+    this.goNowPending = false;
+    this.index = at;
+    this.phase = "step";
+    return this.giveStep(this.t("okCounter", { counter: c }));
+  }
+
+  // After one counter, on to the next: back to the waiting area, wait for the
+  // call, then the new counter.
+  nextCounter(name) {
+    const r = this.route;
+    const c = String(name || "").toUpperCase().replace(/\s+/g, "");
+    if (!findCounter(r.counters, c)) return this.out(this.t("unknownCounter", { counter: c }));
+    const back = backLeg(r.counters, this.counter);
+    const waits = r.steps.some((st) => st.wait_action === "listen_token");
+    const wait = { instruction: translate("en", "waitHall"), wait_action: "listen_token", hi: { instruction: translate("hi", "waitHall") } };
+    this.transfer = [back, ...(waits ? [wait] : []), { instruction: "", wait_action: "go_counter" }].filter(Boolean);
+    this.counter = c;
+    this.index = 0;
+    this.phase = "step";
+    return this.giveStep(this.t("okNextCounter", { counter: c }));
+  }
+
   tokenCalled(counter) {
-    if (counter) this.counter = String(counter);
+    if (counter) {
+      // The announcement may name only the row ("counter B"): ask which one.
+      const res = resolveCounter(this.route?.counters, counter);
+      if (res.counter) { this.counter = res.counter; this.pendingRow = null; }
+      else if (res.row) this.pendingRow = { prefix: res.row, example: res.example };
+      else this.counter = String(counter);
+    }
     if (!this.counter && this.route?.default_counter) this.counter = this.route.default_counter;
     const forCounter = this.counter ? this.t("forCounter", { counter: this.counter }) : "";
     const prefix = this.token
@@ -238,6 +319,8 @@ export class GuideSession {
       }
       return this.out(this.t("paused"), [], { prompt: false });
     }
+    // "start" right after "Say 'yes, start' to begin" means begin, not a new trip.
+    if (a === "start" && this.phase === "confirmRoute" && !intent.newTrip) return this.handle({ ...intent, action: "yes" });
     if (a === "start") return this.start();
     if (a === "repeat") return this.out(this.lastPrompt || this.stepText(), [], { prompt: false });
     if (a === "slower") return this.out(`${this.t("slower")}${this.lastPrompt}`, ["slower"], { prompt: false });
@@ -271,7 +354,7 @@ export class GuideSession {
       }
 
       case "choose": {
-        if (a === "destination" && intent.routeId) return this.chooseRoute(intent.routeId);
+        if (a === "destination" && intent.routeId) return this.chooseRoute(intent.routeId, intent.counter);
         return this.out(this.t("whereGoing", { options: this.destinationOptions() }));
       }
 
@@ -282,7 +365,7 @@ export class GuideSession {
           return this.giveStep();
         }
         if (a === "no") return this.start();
-        if (a === "destination") return this.chooseRoute(intent.routeId);
+        if (a === "destination") return this.chooseRoute(intent.routeId, intent.counter);
         return this.out(this.t("startOrNo"));
       }
 
@@ -314,6 +397,8 @@ export class GuideSession {
 
       case "arrived": {
         if (a === "no") return this.out(this.t("tripComplete"), ["tripDone"]);
+        // Sent on to another counter: back to the waiting area, wait to be called, then go.
+        if (a === "counter" && this.mode === "outbound" && this.route?.counters) return this.nextCounter(intent.counter);
         // Already back at the entrance: the trip is over, there's no "way back" to offer.
         if (this.mode === "return" && a !== "destination") return this.out(this.t("tripComplete"), ["tripDone"]);
         if (a === "return" || a === "yes") {
@@ -326,7 +411,7 @@ export class GuideSession {
           }
           return this.out(this.t("noWayBack"), ["tripDone"]);
         }
-        if (a === "destination" && intent.routeId) return this.chooseRoute(intent.routeId);
+        if (a === "destination" && intent.routeId) return this.chooseRoute(intent.routeId, intent.counter);
         if (this.mode === "outbound" && !this.hasReturn()) return this.out(`${this.t("arrivedLabel")}${this.t("noReturnEnd")}`);
         return this.out(this.t("arrivedQ"));
       }
@@ -343,7 +428,18 @@ export class GuideSession {
     const waitingForToken = s?.wait_action === "get_token";
     const listening = s?.wait_action === "listen_token";
 
+    // After "Which B counter?", a bare number ("2", "B 2", "counter 2") completes it.
+    if (this.pendingRow && (a === "token" || a === "counter" || a === "unclear")) {
+      const n = String(intent.counter || intent.token_number || "").replace(/^[A-Z]/, "") || (String(intent.text || "").match(/\d+/) || [""])[0];
+      if (/^\d+$/.test(n)) return this.setCounter(`${this.pendingRow.prefix}${Number(n)}`);
+    }
     switch (a) {
+      case "counter":
+        return this.setCounter(intent.counter, intent.token_number);
+
+      case "gonow":
+        return this.goNow(intent.counter);
+
       case "token":
         if (waitingForToken || (!this.token && intent.token_number)) {
           this.token = intent.token_number;
@@ -358,11 +454,12 @@ export class GuideSession {
       case "yes":
       case "next":
         if (waitingForToken && !this.token) return this.out(this.t("askTokenNumber", { ask: this.askPhrase() }));
+        if (this.rawStep?.wait_action === "go_counter" && !this.counter) return this.out(this.t("whichCounter"));
         if (listening) return this.out(this.t("waitThere", { token: this.token || "" }), [], { prompt: false });
         return this.advance();
 
       case "heard":
-        if (listening) return this.tokenCalled();
+        if (listening) return this.tokenCalled(intent.counter);
         return this.out(this.t("finishStep"), [], { prompt: false });
 
       case "notyet":

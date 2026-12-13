@@ -2,13 +2,16 @@ import { SAMPLE_NARRATIONS } from "./data.js";
 import { parseIntent, parseAlternatives, answerFromStep, normalise } from "./intent.js";
 import { GuideSession } from "./engine.js";
 import { matchAnnouncement } from "./announce.js";
-import { narrationToCheckpoints, flagsFor } from "./narration.js";
+import { splitToken, soundsAlike } from "./counter.js";
+import { Loc, startTracking, stopTracking, preciseFix, nearestPlace, mapsLink } from "./location.js";
+import { narrationToCheckpoints, flagsFor, detectWaitAction } from "./narration.js";
 import { EVAL_CASES } from "./eval-cases.js";
 import { Speech, tone, vibrate } from "./speech.js";
 import * as store from "./store.js";
 import { detectAI, aiOn, aiCooling, aiUnderstand, aiCheckpoints, AI } from "./llm.js";
 import { LANGS, routeHasLang, translate } from "./i18n.js";
-import { toRoman } from "./translit.js";
+import { toRoman, hasDevanagari } from "./translit.js";
+import { keepToNarration } from "./ai-prompt.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -44,7 +47,7 @@ function ctxFor(s) {
   return {
     phase: s.phase,
     routes: s.routes,
-    expectNumber: s.step?.wait_action === "get_token" || s.phase === "confirmToken",
+    expectNumber: s.step?.wait_action === "get_token" || s.phase === "confirmToken" || !!s.pendingRow,
   };
 }
 function changeRate(delta) {
@@ -71,8 +74,9 @@ function route() {
     else a.removeAttribute("aria-current");
   });
   if (view === "guide" && guide.session && ["choose", "arrived"].includes(guide.session.phase)) {
-    guide.session.routes = routesFor(guide.session.lang);
+    guide.session.routes = guideRoutes(guide.session.lang);
   }
+  syncTracking();
   if (view === "admin") renderAdmin();
   if (view === "eval") renderEval();
   if (view === "results") renderResults();
@@ -107,37 +111,61 @@ function placeFor(lang) {
 function knownPlaces() {
   return [...new Set(store.getPublishedRoutes().map((r) => r.building))];
 }
-function metresBetween(a, b) {
-  const R = 6371000, rad = (d) => (d * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-function currentPosition(timeout = 4000) {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout, maximumAge: 60000 },
-    );
-  });
-}
 async function pickPlace() {
   const pinned = settings.place;
   if (pinned && pinned !== "auto") return knownPlaces().includes(pinned) ? pinned : "";
   if (pinned === "") return "";
   const located = store.getPublishedRoutes().filter((r) => r.place_location);
   if (!located.length) return "";
-  const here = await currentPosition();
-  if (!here) return "";
-  let best = null;
-  for (const r of located) {
-    const d = metresBetween(here, r.place_location);
-    if (d <= 300 && (!best || d < best.d)) best = { d, place: r.building };
-  }
-  return best ? best.place : "";
+  // Use the best recent reading if tracking already has one; otherwise wait
+  // a few seconds for a reasonably precise fix.
+  const now = Loc.current();
+  const fix = now && now.acc <= 50 ? now : await preciseFix({ goodAcc: 50, timeout: 5000 });
+  return nearestPlace(fix, located)?.place || "";
 }
+
+// ---------- live location ----------
+// While the guide is open the phone keeps tracking location (if allowed in
+// Settings), so the place is recognised as soon as someone arrives, the
+// reading stays precise, and a call for help can carry their position.
+function renderLocation() {
+  const el = $("#loc-status");
+  if (!el) return;
+  if (!settings.trackLocation) { el.textContent = "Location: tracking is off (Settings)"; return; }
+  const f = Loc.current();
+  const msg = {
+    off: "Location: off",
+    waiting: "Location: finding your position…",
+    denied: `Location: blocked. ${Loc.problem}`,
+    unavailable: `Location: not available. ${Loc.problem}`,
+  }[Loc.status];
+  if (msg) { el.textContent = msg; return; }
+  if (!f) { el.textContent = "Location: finding your position…"; return; }
+  const near = nearestPlace(f, store.getPublishedRoutes());
+  el.textContent = `Location: accurate to about ${f.acc} m${near ? `, ${near.d} m from ${near.place}` : ", not near a saved place"}.`;
+}
+Loc.onUpdate(() => {
+  renderLocation();
+  // Walking into a known place while the guide is waiting for a destination:
+  // tell them where they are and offer only that place's routes.
+  const s = guide.session;
+  if (!s || s.phase !== "choose" || settings.place !== "auto" || guide.place) return;
+  const f = Loc.current();
+  if (!f || f.acc > 50) return;
+  const near = nearestPlace(f, store.getPublishedRoutes().filter((r) => r.place_location));
+  if (!near) return;
+  guide.place = near.place;
+  s.routes = guideRoutes(s.lang);
+  s.place = placeFor(s.lang);
+  if (s.place && !Speech.speaking && !guide.listening) present(s.start());
+});
+function syncTracking() {
+  if (settings.trackLocation && currentView === "guide" && guide.session) startTracking();
+  else if (settings.trackLocation && currentView === "volunteer") startTracking();
+  else stopTracking();
+  renderLocation();
+}
+
 const tr = (key, vars) => translate(guide.session?.lang || settings.lang, key, vars);
 
 function newSession() {
@@ -175,7 +203,8 @@ function tagLog(li, intent) {
   if (!li) return;
   const tag = document.createElement("span");
   tag.className = "understood";
-  tag.textContent = `Understood as "${intent.action}" by the ${intent.source || "offline engine"}`;
+  const by = intent.source || "offline engine";
+  tag.textContent = `Understood as "${intent.action}" by ${by.startsWith("offline") ? "the " : ""}${by}`;
   ($(".said", li) || li).appendChild(tag);
 }
 
@@ -219,7 +248,11 @@ async function present(output) {
   if (ev.includes("arrived")) vibrate([120, 80, 120, 80, 300]);
   if (ev.includes("slower")) changeRate(-0.15);
   if (ev.includes("faster")) changeRate(0.15);
-  if (ev.includes("call")) toast(`Calling ${settings.contactName} (simulated in the prototype)`);
+  if (ev.includes("call")) {
+    toast(`Calling ${settings.contactName} (simulated in the prototype)`);
+    const f = Loc.current(120000) || Loc.latest;
+    if (f) addLog("app", `Location sent with the call: ${mapsLink(f)} (accurate to about ${f.acc} m).`, "demo");
+  }
   if (ev.includes("lang")) switchLanguage(s.lang);
   trip.track(output, s);
   guide.lastSpoken = output.say;
@@ -316,10 +349,15 @@ async function handleUtterance(alternatives, how) {
   const sc = alternatives[0]?.confidence;
   const unplaced = intent.action === "unclear" || intent.action === "offtopic";
   const unsure = (intent.confidence ?? 1) < 0.7;
+  // A "crisp" reply is one of the short phrases the guide asks for ("yes,
+  // reached", "haan pahunch gaye", "not yet", "help me"): answered instantly.
+  // Anything longer is free speech, and with AI on it gets a second opinion.
+  const words = String(transcript).trim().split(/\s+/).filter(Boolean).length;
+  const freeSpeech = words > 4 && s.phase !== "choose";
 
-  // Layer 2: Gemini, only when layer 1 isn't sure or for a question that
-  // deserves a natural answer. Clear replies ("yes", "not yet") never wait for it.
-  if (aiOn() && (unplaced || unsure || intent.action === "question")) {
+  // Layer 2: AI (Gemini, then Groq) when layer 1 isn't sure, for questions,
+  // and for longer free speech. Short clear replies never wait for it.
+  if (aiOn() && (unplaced || unsure || intent.action === "question" || freeSpeech)) {
     if (aiCooling()) {
       intent.source = "offline engine (AI busy, skipped)";
     } else {
@@ -329,7 +367,7 @@ async function handleUtterance(alternatives, how) {
         transcript, lang: s.lang, phase: s.phase, current: s.step, previous: s.steps[s.index - 1], routes: s.routes,
       });
       clearTimeout(tick);
-      if (ai) intent = ai;
+      if (ai) intent = mergeUnderstanding(intent, ai);
       else intent.source = "offline engine (AI didn't answer)";
       showAIStatus();
     }
@@ -342,7 +380,29 @@ async function handleUtterance(alternatives, how) {
     return present(s.noisy());
   }
   trip.reply(intent, how);
-  return present(s.handle(intent));
+  const out = s.handle(intent);
+  // The AI's short acknowledgement goes first; the route's own instructions follow.
+  if (intent.ack && out?.say && !["next", "yes"].includes(intent.action)) out.say = `${intent.ack} ${out.say}`;
+  return present(out);
+}
+
+// When the offline engine and the AI disagree, the more careful reading wins.
+// Moving someone on ("next"/"yes") is the only risky choice, so the AI may
+// stop a "next", but may never turn a stop into a "next".
+const MOVES_ON = new Set(["next", "yes"]);
+const STOPS = new Set(["notyet", "lost", "problem", "overshoot", "help", "call", "pause", "battery"]);
+function mergeUnderstanding(offline, ai) {
+  const aiSure = (ai.confidence ?? 0) >= 0.6;
+  if (MOVES_ON.has(ai.action) && STOPS.has(offline.action)) {
+    return { ...offline, source: `offline engine (kept: safer than ${ai.source})` };
+  }
+  if (!aiSure && offline.action !== "unclear" && offline.action !== "offtopic") return offline;
+  // The AI alone says "you've arrived" when the offline engine heard no such
+  // thing: only accept it if the AI is very sure, otherwise double-check first.
+  if (MOVES_ON.has(ai.action) && !MOVES_ON.has(offline.action) && (ai.confidence ?? 0) < 0.85) {
+    return { ...ai, confidence: 0.6, hedged: true };
+  }
+  return ai;
 }
 
 function isEcho(transcript) {
@@ -374,15 +434,30 @@ function startTokenListener() {
     if (Speech.speaking || guide.simulating || !guide.tokenOn) return;
     const m = matchAnnouncement(text, s.token, conf);
     if (m.match) return onTokenCalled(m.counter, text);
+    if (m.other) return; // someone else's number was called
     if (isFinal) {
       const i = parseIntent(text, ctxFor(s));
-      if (["heard", "lost", "help", "call", "repeat", "pause"].includes(i.action)) {
+      // The person saying their own number ("P305") or their counter while
+      // waiting means it was called.
+      // Anything naming a different token is someone else's call: ignore it.
+      if (i.token_number && !sameToken(i.token_number, s.token)) return;
+      const own = i.action === "token" && i.token_number && sameToken(i.token_number, s.token);
+      if (own) i.action = "heard";
+      if (["heard", "counter", "gonow", "lost", "help", "call", "repeat", "pause", "problem", "battery"].includes(i.action)) {
         stopTokenListener();
         addLog("user", text, "spoken");
         present(s.handle(i));
       }
     }
   });
+}
+
+// "P305" and "p 305" are the same token; "A305" is not. A token said without
+// a letter matches on the number.
+function sameToken(a, b) {
+  const x = splitToken(String(a).toUpperCase()), y = splitToken(String(b).toUpperCase());
+  if (x.num !== y.num) return false;
+  return !x.letter || !y.letter || soundsAlike(x.letter, y.letter);
 }
 
 function stopTokenListener() {
@@ -403,7 +478,10 @@ async function simulateAnnouncement() {
   if (!s.token) return;
   guide.simulating = true;
   stopTokenListener();
-  const text = tr("announcement", { token: s.token });
+  // For a place with counter rows, call a counter that exists there.
+  const row = s.route?.counters?.rows?.[0];
+  const demoCounter = row ? `${row.prefix || ""}${Math.min(row.first + 2, row.last)}` : "";
+  const text = tr("announcement", { token: s.token, counter: s.counter || s.route?.demo_counter || demoCounter || s.route?.default_counter || "3" });
   addLog("announce", text, "sample announcement, matched by Awaaz Listener");
   Speech.cancel();
   const oldRate = Speech.rate;
@@ -442,6 +520,7 @@ async function startGuide(lang = settings.lang) {
   $("#guide-start").hidden = true;
   $("#guide-live").hidden = false;
   $("#step-text").textContent = "Finding where you are…";
+  if (settings.trackLocation) startTracking();
   guide.place = await pickPlace();
   guide.starting = false;
   guide.session = newSession();
@@ -662,7 +741,7 @@ $("#phone-speak").addEventListener("click", async () => {
 });
 
 // ================================================================== VOLUNTEER
-const vol = { checkpoints: [], editingId: null, dictating: false, location: null };
+const vol = { checkpoints: [], editingId: null, dictating: false, location: null, rows: [] };
 
 SAMPLE_NARRATIONS.forEach((n) => {
   const o = document.createElement("option");
@@ -672,11 +751,13 @@ SAMPLE_NARRATIONS.forEach((n) => {
 });
 $("#vol-locate").addEventListener("click", async () => {
   const out = $("#vol-loc-out");
-  out.textContent = "Getting your location…";
-  const here = await currentPosition(10000);
-  if (!here) { out.textContent = "Couldn't get your location. Allow location for this site and try again, standing at the start point."; return; }
+  out.textContent = "Getting a precise location. Stand still at the start point…";
+  // Wait up to 20 seconds for a reading within 15 m, showing progress.
+  const here = await preciseFix({ goodAcc: 15, timeout: 20000, onProgress: (f) => { out.textContent = `Getting a precise location… accurate to about ${f.acc} m so far. Stand still.`; } });
+  if (!here) { out.textContent = `Couldn't get your location. ${Loc.problem || "Allow location for this site and try again, standing at the start point."}`; return; }
+  if (here.acc > 50) out.textContent = `Only accurate to about ${here.acc} m. Saved anyway; try again outside or near a window for a better fix.`;
   vol.location = { lat: +here.lat.toFixed(6), lng: +here.lng.toFixed(6) };
-  out.textContent = `Saved: ${vol.location.lat}, ${vol.location.lng} (accurate to about ${here.acc} m). Phones within 300 m will offer this place's routes.`;
+  out.textContent = `Saved: ${vol.location.lat}, ${vol.location.lng} (accurate to about ${here.acc} m). Phones within 300 m will offer this place's routes.${here.acc > 50 ? " The fix was rough; save it again for a better one." : ""}`;
 });
 $("#vol-sample").addEventListener("change", (e) => {
   const n = SAMPLE_NARRATIONS.find((x) => x.id === e.target.value);
@@ -774,13 +855,15 @@ function renderCheckpoints() {
         <summary>Hindi${cp.hi?.instruction ? "" : " (not added yet)"}</summary>
         ${CP_FIELDS_HI.map(([k, label, big]) => `<label>${label}${big ? `<textarea rows="3" lang="hi" data-hi="${k}">${esc(cp.hi?.[k])}</textarea>` : `<input lang="hi" data-hi="${k}" value="${esc(cp.hi?.[k])}">`}</label>`).join("")}
       </details>
-      <label>Special step
+      <label>What happens here?
         <select data-k="wait_action">
-          <option value="">None</option>
-          <option value="get_token" ${cp.wait_action === "get_token" ? "selected" : ""}>Ask for their token number</option>
-          <option value="listen_token" ${cp.wait_action === "listen_token" ? "selected" : ""}>Listen for the token announcement</option>
+          <option value="">Just walk to the next point</option>
+          <option value="get_token" ${cp.wait_action === "get_token" ? "selected" : ""}>They get a token (the guide asks for the number)</option>
+          <option value="listen_token" ${cp.wait_action === "listen_token" ? "selected" : ""}>They wait for their number to be called</option>
+          <option value="go_counter" ${cp.wait_action === "go_counter" ? "selected" : ""}>They go to the counter that's called</option>
         </select>
-      </label>`;
+      </label>
+      ${cp.wait_action === "go_counter" ? `<p class="muted">The directions for this step are built on the day from the counter rows below, so the instruction above can stay short.</p>` : ""}`;
     wrap.appendChild(card);
     const flagsEl = $(".flags", card);
     renderFlags(cp, flagsEl);
@@ -789,6 +872,7 @@ function renderCheckpoints() {
     }));
     $$("[data-k]", card).forEach((input) => input.addEventListener("input", () => {
       cp[input.dataset.k] = input.value;
+      if (input.dataset.k === "wait_action") return renderCheckpoints();
       renderFlags(cp, flagsEl);
     }));
     $("[data-del]", card).addEventListener("click", () => {
@@ -798,6 +882,75 @@ function renderCheckpoints() {
   });
   $("#vol-submit-row").hidden = vol.checkpoints.length === 0;
   $("#vol-return").hidden = vol.checkpoints.length === 0;
+  $("#vol-counters").hidden = vol.checkpoints.length === 0;
+  if (vol.checkpoints.some((c) => c.wait_action === "go_counter") && !vol.rows.length) addRow();
+  else renderRows();
+}
+
+// ---------- counter rows ----------
+const ROW_FIELDS = [
+  ["lead", "How to get to this row from where people wait", true, "Stand up and turn left. Walk about six steps until your cane touches the counter wall."],
+  ["along", "How to walk along the row", true, "Turn right and walk with the counters on your right, sliding your hand along the ledge."],
+  ["divider", "What you feel between two counters", false, "glass partition"],
+  ["back", "From the end of the row back to where they waited", true, "Then turn left and walk about six steps back to the first row of chairs."],
+  ["backup", "Something else they can check at each counter (optional)", false, "a small slot in the glass at chest height"],
+  ["hazard", "Anything to be careful of on the way (optional)", false, "a small raised step at the doorway"],
+];
+function addRow() {
+  vol.rows.push({ prefix: "", first: 1, last: 6, side: "right", lead: "", along: "", divider: "", back: "", backup: "", hazard: "", hi: {} });
+  renderRows();
+}
+function renderRows() {
+  const wrap = $("#vol-rows");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  vol.rows.forEach((row, i) => {
+    const el = document.createElement("div");
+    el.className = "cp counter-row";
+    el.innerHTML = `
+      <div class="cp-head"><h3>Row ${esc(row.prefix || "")}${row.first}–${esc(row.prefix || "")}${row.last}</h3><button class="btn btn-alert" type="button" data-del-row>Remove row</button></div>
+      <div class="row-nums">
+        <label>Letter <span class="muted">(A, B… or empty)</span><input data-r="prefix" maxlength="1" value="${esc(row.prefix)}"></label>
+        <label>First counter<input data-r="first" inputmode="numeric" value="${esc(row.first)}"></label>
+        <label>Last counter<input data-r="last" inputmode="numeric" value="${esc(row.last)}"></label>
+        <label>Counters are on their
+          <select data-r="side"><option value="right"${row.side === "right" ? " selected" : ""}>right</option><option value="left"${row.side === "left" ? " selected" : ""}>left</option></select>
+        </label>
+      </div>
+      ${ROW_FIELDS.map(([k, label, big, ph]) => `<label>${label}${big ? `<textarea rows="2" data-r="${k}" placeholder="${esc(ph)}">${esc(row[k])}</textarea>` : `<input data-r="${k}" placeholder="${esc(ph)}" value="${esc(row[k])}">`}</label>`).join("")}
+      <details class="cp-hi"${row.hi?.lead ? " open" : ""}>
+        <summary>Hindi${row.hi?.lead ? "" : " (not added yet)"}</summary>
+        ${ROW_FIELDS.map(([k, label, big]) => `<label>${label}, in Hindi${big ? `<textarea rows="2" lang="hi" data-rhi="${k}">${esc(row.hi?.[k])}</textarea>` : `<input lang="hi" data-rhi="${k}" value="${esc(row.hi?.[k])}">`}</label>`).join("")}
+      </details>`;
+    wrap.appendChild(el);
+    $$("[data-r]", el).forEach((input) => input.addEventListener("input", () => {
+      const k = input.dataset.r;
+      row[k] = k === "first" || k === "last" ? Number(input.value) || 0 : k === "prefix" ? input.value.toUpperCase().replace(/[^A-Z]/g, "") : input.value;
+      if (["prefix", "first", "last"].includes(k)) $("h3", el).textContent = `Row ${row.prefix}${row.first}–${row.prefix}${row.last}`;
+    }));
+    $$("[data-rhi]", el).forEach((input) => input.addEventListener("input", () => { row.hi = { ...(row.hi || {}), [input.dataset.rhi]: input.value }; }));
+    $("[data-del-row]", el).addEventListener("click", () => { vol.rows.splice(i, 1); renderRows(); });
+  });
+}
+$("#vol-add-row").addEventListener("click", addRow);
+
+// The rows as the engine reads them, or null if none are complete.
+function buildCounters() {
+  const ok = (r) => r.first > 0 && r.last >= r.first && r.lead.trim() && r.along.trim() && r.divider.trim() && r.back.trim();
+  const rows = vol.rows.filter(ok).map((r) => {
+    const hiOk = ["lead", "along", "divider", "back"].every((k) => r.hi?.[k]?.trim());
+    const plural = (w) => (/s$/i.test(w) ? w : `${w}s`);
+    const row = {
+      prefix: r.prefix || "", first: r.first, last: r.last, side: r.side,
+      lead: r.lead.trim(), along: r.along.trim(), divider: r.divider.trim(), dividers: plural(r.divider.trim()),
+      back: r.back.trim(), backup: r.backup.trim(), hazard: r.hazard.trim(),
+    };
+    if (hiOk) row.hi = { lead: r.hi.lead.trim(), along: r.hi.along.trim(), divider: r.hi.divider.trim(), dividers: r.hi.divider.trim(), back: r.hi.back.trim(), backup: (r.hi.backup || "").trim(), hazard: (r.hi.hazard || "").trim() };
+    return row;
+  });
+  if (!rows.length) return null;
+  const hub = $("#vol-hub-cue").value.trim(), hubHi = $("#vol-hub-cue-hi").value.trim();
+  return { hub_cue: hub, ...(hubHi ? { hi: { hub_cue: hubHi } } : {}), rows, hindi: rows.every((r) => r.hi) && !!hubHi };
 }
 
 $("#vol-convert").addEventListener("click", async () => {
@@ -807,8 +960,16 @@ $("#vol-convert").addEventListener("click", async () => {
   let cps = null;
   if (aiOn()) {
     $("#vol-ai-note").textContent = "Asking the AI to draft checkpoints…";
-    cps = await aiCheckpoints(settings, text, settings.lang);
-    $("#vol-ai-note").textContent = cps ? "Drafted by the AI. Check every cue: the flags below are AwaazSaathi's own checks." : "The AI didn't answer, so the offline converter was used.";
+    // Draft in the language the volunteer actually spoke, not the guide's language.
+    const lang = hasDevanagari(text) ? "hi" : "en";
+    const draft = await aiCheckpoints(settings, text, lang);
+    cps = draft ? keepToNarration(draft, text, lang) : null;
+    // The AI doesn't decide what happens at a step; the volunteer's words do.
+    const paras = text.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+    if (cps) cps = cps.map((c, i) => ({ ...c, wait_action: detectWaitAction(paras[i] || c.instruction || "") }));
+    $("#vol-ai-note").textContent = cps
+      ? "Tidied by the AI, keeping only what you said. Check every cue: the flags below are AwaazSaathi's own checks."
+      : draft ? "The AI's draft added things you didn't say, so the offline converter was used." : "The AI didn't answer, so the offline converter was used.";
   }
   if (!cps) {
     if (!aiOn()) $("#vol-ai-note").textContent = "AI key not set, so the offline converter was used.";
@@ -838,9 +999,23 @@ function keywordsFor(building, destination, short = "") {
 $("#vol-submit").addEventListener("click", () => {
   const building = $("#vol-building").value.trim();
   const destination = $("#vol-destination").value.trim();
-  const steps = vol.checkpoints.filter((c) => c.instruction.trim());
+  let steps = vol.checkpoints.filter((c) => c.instruction.trim() || c.wait_action === "go_counter");
   if (!building || !destination) { $("#vol-status").textContent = "Add the building and destination first."; return; }
   if (!steps.length) { $("#vol-status").textContent = "Add at least one checkpoint with an instruction."; return; }
+  // Counters called on the day: the rows, and a "go to your counter" step.
+  const counters = buildCounters();
+  const hasGo = steps.some((c) => c.wait_action === "go_counter");
+  if (hasGo && !counters) {
+    $("#vol-status").textContent = "A checkpoint is set to \"Go to the counter that's called\", but no counter row is complete. Fill in at least one row: letter or numbers, how to get there, how to walk along it, what's between counters, and the way back.";
+    return;
+  }
+  let counterNote = "";
+  if (counters) {
+    if (!hasGo) steps = [...steps, { instruction: "", arrival_cue: "", backup_cue: "", overshoot_warning: "", ask_phrase: "", hazard: "", wait_action: "go_counter" }];
+    const names = counters.rows.map((r) => `${r.prefix}${r.first}–${r.prefix}${r.last}`).join(", ");
+    counterNote = ` Counters ${names} are built on the day${hasGo ? "" : " (a \"go to your counter\" step was added at the end)"}.`;
+    if (!steps.some((c) => c.wait_action === "listen_token")) counterNote += " Tip: mark the waiting checkpoint \"They wait for their number to be called\", so the guide listens for the announcement.";
+  }
   const existing = vol.editingId && store.getAllRoutes().find((r) => r.id === vol.editingId);
   // The way back, if the volunteer recorded one. Hindi paragraphs are matched
   // to the English checkpoints by position, so they must be the same count.
@@ -858,14 +1033,15 @@ $("#vol-submit").addEventListener("click", () => {
   const hiB = $("#vol-building-hi").value.trim(), hiD = $("#vol-destination-hi").value.trim(), hiS = $("#vol-short-hi").value.trim();
   // A step counts as translated when it has a Hindi instruction, plus a Hindi
   // arrival cue if the English one has one (the guide uses it when someone's lost).
-  const hiSteps = steps.filter((c) => c.hi?.instruction?.trim() && (!c.arrival_cue?.trim() || c.hi?.arrival_cue?.trim())).length;
-  const hindiReady = hiB && hiD && hiSteps === steps.length;
+  const walkSteps = steps.filter((c) => c.wait_action !== "go_counter");
+  const hiSteps = walkSteps.filter((c) => c.hi?.instruction?.trim() && (!c.arrival_cue?.trim() || c.hi?.arrival_cue?.trim())).length;
+  const hindiReady = hiB && hiD && hiSteps === walkSteps.length && (!counters || counters.hindi);
   const hiKeywords = hindiReady ? [hiS, hiB, hiD].filter(Boolean).map((x) => toRoman(x).toLowerCase().trim()) : [];
   store.saveRoute({
     id: vol.editingId || `vol-${Date.now()}`,
     building, destination,
     keywords: [...new Set([...keywordsFor(building, destination, $("#vol-short").value.trim()), ...hiKeywords])],
-    ...(hindiReady ? { hi: { building: hiB, destination: hiD, spoken_name: hiS || hiB } } : {}),
+    ...(hindiReady ? { hi: { building: hiB, destination: hiD, spoken_name: hiS || hiB, ...(counters ? { arrival_message: "आप काउंटर {counter} पर पहुँच गए हैं।" } : {}) } } : {}),
     // Half-finished Hindi names are kept so they're there when the route is edited.
     hi_draft: { building: hiB, destination: hiD, spoken_name: hiS },
     language: "en-IN",
@@ -876,13 +1052,20 @@ $("#vol-submit").addEventListener("click", () => {
     steps: steps.map((c) => ({ ...c })),
     return_steps: returnSteps,
     place_location: vol.location || existing?.place_location || null,
+    ...(counters ? {
+      counters: { hub_cue: counters.hub_cue, ...(counters.hi ? { hi: counters.hi } : {}), rows: counters.rows },
+      arrival_message: "You've reached counter {counter}.",
+    } : {}),
   });
   vol.editingId = null;
   vol.location = null;
-  $("#vol-loc-out").textContent = "";
+  $("#vol-loc-out").textContent = "Stand at the entrance and save it, so phones that arrive here offer this place's routes on their own.";
   const hiNote = hindiReady ? " It will be offered in Hindi too."
-    : hiSteps || hiB ? ` Hindi isn't complete yet (${hiSteps} of ${steps.length} checkpoints have a Hindi instruction and arrival cue${hiB && hiD ? "" : ", and the Hindi building and destination names are needed"}), so it plays in English only.` : "";
-  $("#vol-status").innerHTML = `Submitted for review.${esc(retNote + hiNote)} <a href="#/admin">Open Admin</a> to verify and publish it.`;
+    : hiSteps || hiB ? ` Hindi isn't complete yet (${hiSteps} of ${walkSteps.length} checkpoints have a Hindi instruction and arrival cue${hiB && hiD ? "" : ", and the Hindi building and destination names are needed"}), so it plays in English only.` : "";
+  $("#vol-status").innerHTML = `Submitted for review.${esc(counterNote + retNote + hiNote)} <a href="#/admin">Open Admin</a> to verify and publish it.`;
+  vol.rows = [];
+  $("#vol-hub-cue").value = "";
+  $("#vol-hub-cue-hi").value = "";
   $("#vol-return-text").value = "";
   $("#vol-return-text-hi").value = "";
 });
@@ -938,6 +1121,11 @@ function renderAdmin() {
     if (isUser) {
       button("Edit", "", () => {
         vol.editingId = r.id;
+        vol.location = null;
+        const pl = r.place_location;
+        $("#vol-loc-out").textContent = pl
+          ? `Start point saved: ${pl.lat}, ${pl.lng}. Save it again only if you're standing at a better spot.`
+          : "No start point saved yet. Stand at the entrance and save it.";
         $("#vol-building").value = r.building;
         $("#vol-destination").value = r.destination;
         $("#vol-short").value = r.keywords?.[0] && r.keywords[0] !== r.building.toLowerCase() ? r.keywords[0] : "";
@@ -947,6 +1135,9 @@ function renderAdmin() {
         $("#vol-destination-hi").value = hiNames.destination || "";
         $("#vol-short-hi").value = hiNames.spoken_name || "";
         $("#vol-text").value = "";
+        vol.rows = (r.counters?.rows || []).map((row) => ({ ...row, hi: { ...(row.hi || {}) } }));
+        $("#vol-hub-cue").value = r.counters?.hub_cue || "";
+        $("#vol-hub-cue-hi").value = r.counters?.hi?.hub_cue || "";
         vol.checkpoints = r.steps.map((s) => ({ ...s }));
         renderCheckpoints();
         location.hash = "#/volunteer";
@@ -1003,6 +1194,7 @@ function renderSettings() {
   placeSel.innerHTML = `<option value="auto">Work it out from location</option><option value="">Anywhere (offer every route)</option>` +
     knownPlaces().map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
   placeSel.value = settings.place ?? "auto";
+  $("#set-track").checked = settings.trackLocation !== false;
   if (placeSel.value !== (settings.place ?? "auto")) placeSel.value = "auto";
   $("#key-status").textContent = AI.message + (AI.lastError ? ` Last problem: ${AI.lastError}` : "");
   $("#set-model").value = settings.geminiModel;
@@ -1027,6 +1219,7 @@ $("#set-model").addEventListener("change", async (e) => { save({ geminiModel: e.
 $("#set-groq-key").addEventListener("change", async (e) => { save({ groqKey: e.target.value.trim() }); await detectAI(settings); renderSettings(); showAIStatus(); });
 $("#set-groq-model").addEventListener("change", async (e) => { save({ groqModel: e.target.value.trim() || "openai/gpt-oss-20b" }); await detectAI(settings); renderSettings(); });
 $("#set-place").addEventListener("change", (e) => save({ place: e.target.value }));
+$("#set-track").addEventListener("change", (e) => { save({ trackLocation: e.target.checked }); syncTracking(); });
 $("#set-lang").addEventListener("change", (e) => {
   switchLanguage(e.target.value);
   if (guide.session && ["choose", "arrived"].includes(guide.session.phase)) guide.session.setLang(e.target.value);
@@ -1160,6 +1353,7 @@ function showAIStatus() {
   const el = $("#ai-status");
   if (!el) return;
   if (AI.mode === "off") { el.textContent = "Understanding: offline engine (AI key not set)"; return; }
+  if (AI.mode === "waking") { el.textContent = "Understanding: offline engine. The AI server is waking up and will join in by itself."; return; }
   let t = `Understanding: offline engine + ${AI.message.replace(/^AI on: /, "")}`;
   if (aiCooling()) t += ` AI is pausing for 30 seconds: ${AI.lastError}`;
   else if (AI.lastError) t += ` Last AI problem: ${AI.lastError}`;
@@ -1194,4 +1388,5 @@ document.addEventListener("visibilitychange", () => {
 });
 window.__awaazReady = true;
 route();
-detectAI(settings).then(() => { showAIStatus(); if (currentView === "settings") renderSettings(); });
+const onAIChange = () => { showAIStatus(); if (currentView === "settings") renderSettings(); };
+detectAI(settings, onAIChange).then(onAIChange);

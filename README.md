@@ -28,7 +28,7 @@ Open **http://localhost:3000** in **Chrome or Edge** and allow the microphone.
 | --- | --- |
 | `npm start` | Runs the app on port 3000 |
 | `npm run dev` | Same, but restarts by itself when you edit `server.mjs` |
-| `npm test` | Runs the 101 reply tests (36 of them off-script), a full Hindi trip, and full trips using only the spoken phrases |
+| `npm test` | Runs the 111 reply tests (36 of them off-script), a full Hindi trip, full trips using only the spoken phrases, and a passport-office visit with counters decided on the day |
 
 Browsers only allow the microphone on `localhost` or `https://`. If you open it from another machine over plain `http://`, use **Demo tools → type what you'd say** to try the same flow.
 
@@ -51,6 +51,19 @@ This runs the same server on **http://localhost:3000**, and reads the same `.env
 https://vihaans22.github.io/AwaazSaathi/ runs the same files on GitHub Pages, an HTTPS link that works with the microphone on an Android phone. Static hosting has no server, so there the AI layer is off unless you paste a key in Settings.
 
 **Browser support:** voice input uses the browser's built-in Web Speech API (`en-IN` and `hi-IN`). It works in Chrome and Edge on Android and desktop. Chrome sends the audio to Google's speech service, so voice input needs internet. Speaking and saved routes work offline. For Hindi speech the device needs a Hindi voice (Android: Settings › Text-to-speech; Chrome on a computer includes "Google हिन्दी").
+
+## AI on everyone's phone (GitHub Pages + Render)
+
+Nobody should paste a key into their phone. So the app and the AI live in two places:
+
+- **GitHub Pages** serves the app. It loads instantly and works offline.
+- **A small Render server** (`server.mjs`, the same one `npm start` runs) holds the Groq key and answers `/api/understand` and `/api/checkpoints`. The key never leaves the server.
+
+The app finds the server through `js/config.js` (`AI_SERVER`). The server only accepts browser calls from the GitHub Pages site and localhost (more via `ALLOWED_ORIGINS`), and limits calls to 40 a minute per phone and 300 a minute in total.
+
+A free Render server sleeps after 15 idle minutes and takes about a minute to wake. Opening the app wakes it; until it answers, the offline engine handles everything, and AI joins in on its own. While the app is open it pings the server every 4 minutes so it stays awake.
+
+Set-up: on render.com, **New → Web Service → Public Git Repository**, paste the repo URL, language Node, build command `npm install`, start command `npm start`, region Singapore, Free plan. Under **Environment** add `GROQ_API_KEY` (and optionally `GEMINI_API_KEY`). Health check path: `/api/health`. If Render gives an address other than `https://awaazsaathi.onrender.com`, put it in `js/config.js`.
 
 ## Try the main flow (2 minutes)
 
@@ -80,6 +93,10 @@ https://vihaans22.github.io/AwaazSaathi/ runs the same files on GitHub Pages, an
 
 A route belongs to a real building. When a volunteer records one, they stand at the gate and tap **Save this spot as the start**, which stores its location. Later, a phone that arrives within about 300 m of that gate says *"You're at Scaler School of Technology. Where would you like to go? Say classroom 3 or reception."* instead of asking the person to pick from a list of every building in the system. For a live demo with an unreliable location, **Settings → Where is this phone?** pins the venue.
 
+**Live location.** While the guide is open, the phone keeps tracking its position (`js/location.js`, using `watchPosition` with high accuracy). That does three things: it recognises the building the moment the person walks within 300 m of a saved start, even if the guide was opened earlier on the road; it keeps the reading fresh, so an old precise fix from somewhere else is never used; and a call for help carries a Google Maps link to where they are. The guide screen shows the current accuracy for judges. Saving a route's start waits up to 20 seconds for a reading within 15 m. Tracking stops when the guide is closed, can be turned off in **Settings**, and nothing is stored or sent except with a call for help.
+
+What location does not do: guide checkpoint to checkpoint. Phone GPS is accurate to about 5–20 m outdoors and worse indoors, which is wider than a corridor. The checkpoints use things a person can feel, hear and count, and those don't drift.
+
 `TESTING.md` explains how to record the gate-to-classroom route at the final's venue, using the on-site template in **Volunteer**. The template's [bracketed] questions block publishing until they're replaced with what's actually there.
 
 Volunteers can also record **the way back**, with optional Hindi, because blind users need to get out again. The guide only offers "Would you like the way back?" when one is recorded; otherwise it says so and gives a line to ask someone for the exit. All four sample routes have a way back in English and Hindi.
@@ -87,6 +104,12 @@ Volunteers can also record **the way back**, with optional Hindi, because blind 
 Recording is voice-only too: while recording, the volunteer says **"next checkpoint"** to start a new one and **"stop recording"** at the end. A route can also carry Hindi: Hindi names for the place, and a Hindi box on each checkpoint. It's offered to Hindi users only once every checkpoint has Hindi text, so nobody hears half a route in English.
 
 The start screen shows a QR code for the live link, so judges and testers can try it on their own phones.
+
+## Counters decided on the day
+
+At a passport office or a big bank hall, which counter you go to is only known when your token is called. Recording a route to every counter would be slow and would go stale. Instead, a place can carry a **counter layout**: for each row of counters (A1–A8, B1–B6…), how to reach the row from the waiting area, which side the counters are on, and what you feel between them (a glass partition, a wooden divider, a door frame).
+
+When the announcement says "Token 105, counter B4", or the person says "mujhe counter बी 4 pe jaana hai", the guide builds the last part of the route on the spot: "Walk with the counters on your left… Count 3 wooden dividers as you pass them. Counter B4 is right after the third one." If they're sent on to another counter, it takes them back to the waiting area, listens for the next call and guides them there. The way back starts from whichever counter they finished at. The directions are built only from the recorded layout. The parser, or the AI, only works out *which* counter. The **Passport Office** sample route shows this in English and Hindi; the layout lives in the route's `counters` field (`js/data.js`).
 
 ## How it looks
 
@@ -108,7 +131,7 @@ The current step is shown like an Indian Railways station board: yellow with bla
 
 1. **Speech to text:** the browser's speech recogniser in `en-IN` or `hi-IN`, keeping up to 3 alternatives so different accents get more than one chance.
 2. **Layer 1, offline reply engine (`js/intent.js`, `js/translit.js`):** Hindi in Devanagari is first turned into roman Hinglish (हो गया → "ho gaya", चौबीस → 24), so one set of rules covers English, Hinglish and Hindi. It handles negation ("not yet", "abhi nahi", "नहीं पहुँचा" are never "next"), questions, and token numbers as digits or words. It is instant, private and works without internet.
-3. **Layer 2, AI understanding with Gemini, backed up by Groq (`js/llm.js`, `js/ai-prompt.js`, `server.mjs`):** used only when layer 1 isn't sure, or to answer a question in natural words. The model can only choose from a fixed list of actions and answer only from the current checkpoint's data; anything else is rejected. Clear replies like "yes" or "not yet" never wait for it. The conversation log shows which layer understood each reply.
+3. **Layer 2, AI understanding with Gemini, backed up by Groq (`js/llm.js`, `js/ai-prompt.js`, `server.mjs`):** used only when layer 1 isn't sure, or to answer a question in natural words. The model can only choose from a fixed list of actions and answer only from the current checkpoint's data; anything else is rejected. Clear replies like "yes" or "not yet" never wait for it. With AI on, longer free speech ("मैं शायद गलत प्लेटफ़ॉर्म पर आ गया") also gets a second opinion. When the two layers disagree, the more careful reading wins: the AI can stop a "next" but can never turn a stop into one, and it can only move someone on by itself when it is very sure. The AI may add one short line acknowledging what the person said ("Okay, you think this might be the wrong platform"); that line can't contain any direction or number, so the route's own recorded instructions always follow it. The conversation log shows which layer understood each reply.
 4. **Safety rules (`js/engine.js`):**
    - Below 0.7 confidence it never acts. It asks "Have you reached it? Say 'yes, reached' or 'not yet'."
    - Token numbers are always read back and confirmed.

@@ -1,13 +1,13 @@
 import { toRoman } from "./translit.js";
+import { parseTokenAndCounter, parseToken } from "./counter.js";
 
 // Reply engine, layer 1: an offline keyword matcher for what people actually say.
-// Handles Indian English, common Hindi words, negation ("not yet") and numbers.
-// No network, no API keys. Layer 2 (optional Gemini fallback) lives in llm.js.
+
 
 export const ACTIONS = [
   "lang_hi", "lang_en", "next", "yes", "no", "notyet", "repeat", "back", "overshoot", "slower", "faster",
   "pause", "resume", "lost", "help", "call", "ask", "return", "question",
-  "token", "heard", "destination", "start", "problem", "battery", "unclear", "offtopic",
+  "token", "heard", "destination", "start", "problem", "battery", "gonow", "unclear", "offtopic",
 ];
 
 const UNITS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
@@ -31,6 +31,7 @@ function runToNumber(run) {
 
 // Finds every number in a sentence, written as digits or words.
 export function findNumbers(text) {
+  text = String(text).replace(/\b([a-z])(\d{1,4})\b/gi, "$1 $2"); // "a105" -> "a 105"
   const t = String(text || "")
     .toLowerCase()
     .replace(/(\d),(\d)/g, "$1$2")
@@ -42,7 +43,16 @@ export function findNumbers(text) {
   let i = 0;
   while (i < t.length) {
     const w = t[i];
-    if (/^\d+$/.test(w)) { out.push(parseInt(w, 10)); i++; continue; }
+    if (/^\d+$/.test(w)) {
+      // "1 sau 5" / "2 hundred 20" (Hindi "एक सौ पाँच" arrives as "1 sau 5")
+      let n = parseInt(w, 10);
+      if ((t[i + 1] === "sau" || t[i + 1] === "hundred") && n < 10) {
+        n *= 100; i += 2;
+        if (/^\d+$/.test(t[i] || "") && parseInt(t[i], 10) < 100) { n += parseInt(t[i], 10); i++; }
+        out.push(n); continue;
+      }
+      out.push(n); i++; continue;
+    }
     if (w in NUMBER_WORDS) {
       const run = [];
       while (
@@ -76,19 +86,19 @@ const RULES = [
   ["battery", /\b(battery|charge khatam|charging khatam|low charge|phone (is )?(about to )?(die|dying|dead|switch\w* off|turn\w* off))\b/],
   // Something blocking the way or not working. Never treated as "reached".
   ["problem", /\b(locked|is closed|are closed|seems closed|it'?s closed|closed now|shut|blocked|in the way|in my way|obstacle|something on the (floor|ground|way|path)|(bag|box|chair|trolley|bucket|cable|wire|bike|scooter) (on|in|lying)|lying (on|in) the|crowd\w*|too many people|wet|slippery|not working|out of order|broken|kharab|band hai|bandh|rasta band|construction|digging|can'?t open|cannot open|won'?t open|doesn'?t open|not opening|khul nahi|stuck)\b/],
-  ["lost", /\b(lost|wrong (door|place|way|turn|room|counter)|not the right (door|place|way|room|counter)|isn'?t the right|(don'?t|do not) think (this|it|that)('?s| is) (the )?(right|correct)|galat (jagah|darwaza|raasta|rasta)|kho gaya|kho gayi|kho gai|kho gya|confused|where am i|don'?t know where|dont know where|samajh nahi|samajh nahin|no idea where|bhatak|pata nahi|kuch samajh|raasta nahi mil|rasta nahi mil|raasta nahin mil|rasta nahin mil|raasta bhool|rasta bhool|bhool gaya|bhool gayi|bhool gaye)\b/],
+  ["lost", /\b(lost|wrong (door|place|way|turn|room|counter)|not the right (door|place|way|room|counter)|isn'?t the right|(don'?t|do not) think (this|it|that)('?s| is) (the )?(right|correct)|galat \w+|wrong \w+ (floor|platform|side|building|gate|door|room|counter|corridor|lift)|on the wrong|at the wrong|in the wrong|kho gaya|kho gayi|kho gai|kho gya|confused|where am i|don'?t know where|dont know where|samajh nahi|samajh nahin|no idea where|bhatak|pata nahi|kuch samajh|raasta nahi mil|rasta nahi mil|raasta nahin mil|rasta nahin mil|raasta bhool|rasta bhool|bhool gaya|bhool gayi|bhool gaye)\b/],
   ["overshoot", /\b(too far|went past|gone past|walked past|passed it|missed it|aage nikal|aage chala gaya|aage chali gayi|overshot|gone ahead)\b/],
   ["slower", /\b(slow|slower|slowly|dheere|dhire|dheeray|aaram se)\b/],
   ["repeat", /\b(repeat|again|phir se|phirse|fir se|dobara|dubara|kya bola|kya kaha|what did you say|say that|pardon|one more time|didn'?t hear|did not hear|didn'?t catch|sunai nahi)\b/],
   ["call", /\b(call|phone|ring)\b/],
   ["help", /\b(help|madad|emergency|sahayata|bachao)\b/],
   ["ask", /^(ask|what should i ask|kya puchu|kya poochu)\b/],
-  ["notyet", /\b(not yet|not there|not reached|haven'?t|have not|didn'?t (reach|find|get)|did not (reach|find|get)|can'?t find|cannot find|not found|abhi nahi|abhi nahin|nahi pahunch\w*|nahin pahunch\w*|nahi pahuch\w*|nahi mila|nahin mila|still looking|still walking|almost there|nearly there|i'?m close|i am close|close to it|getting close|kareeb|paas hi|not at)\b/],
+  ["notyet", /\b(not yet|not there|not reached|haven'?t|have not|didn'?t (reach|find|get)|did not (reach|find|get)|can'?t find|cannot find|not found|abhi nahi|abhi nahin|nahi pahunch\w*|nahin pahunch\w*|nahi pahuch\w*|nahi mila|nahin mila|still looking|still walking|almost there|nearly there|i'?m close|i am close|close to it|getting close|kareeb|paas hi|paas hoon|paas hun|paas hu|i'?m near|i am near|not at)\b/],
   ["faster", /\b(faster|speed up|jaldi|quicker)\b/],
   ["pause", /\b(pause|ruko|ruk jao|ruk jaiye|hold on|one minute|ek minute|wait a (minute|second|moment|sec)|stop)\b/],
   ["resume", /\b(resume|continue|chalo|carry on|let'?s go|go on|keep going)\b/],
   ["start", /\b(new trip|start over|main menu|home screen|different place|somewhere else|another place|dusri jagah|doosri jagah|kahin aur|nayi yatra|naya raasta)\b/],
-  ["return", /\b(return|way back|wapas|way out|back out|exit|go home|bahar)\b/],
+  ["return", /\b(return|way back|wapas|wapsi|vapsi|vaapasee|vaapsi|waapsi|vapasi|way out|back out|take me out|exit|go home|bahar)\b/],
   ["back", /\b(go back|previous|peeche|pichhe|piche|last step|step back|back)\b/],
   ["heard", /\b(my number|that'?s me|thats me|they called|called my|mera number|number aa gaya|my turn|it'?s me|they said my|bulaya|meri baari)\b/],
 ];
@@ -105,10 +115,33 @@ const MISHEARD_YES = /^(yash|yesh|yas|yass|yah|ya|yaa|yea|yeh|ye|s|es|ess|jess|y
 const TOKEN_WORDS = /\b(token|number|no|slip|ticket)\b/;
 
 // ctx: { phase, expectNumber, routes }
+// "Take me to my counter now": the desk sent them straight there, no waiting.
+const GO_NOW = /\b(take me to (my|the) counter( now)?|go to (my|the) counter now|(go|going) (straight|directly) to (the |my )?counter|no need to wait|don'?t (need|have) to wait|told me to go (straight|directly|now)|seedha counter|sidha counter|abhi counter|counter (pe|par) le chalo|counter (pe|par) chalo|intezaar nahi karna)\b|सीधे काउंटर|काउंटर पर ले चलो|इंतज़ार नहीं करना/;
+
+// Replies that must win even when a counter is named ("counter A4 is closed").
+const KEEP_WITH_COUNTER = new Set(["problem", "lost", "help", "call", "battery", "question", "heard", "notyet", "pause", "lang_hi", "lang_en"]);
+
 export function parseIntent(raw, ctx = {}) {
+  const r = parseIntentCore(raw, ctx);
+  const tc = parseTokenAndCounter(raw);
+  const counter = tc.counter;
+  if (GO_NOW.test(normalise(raw)) || GO_NOW.test(String(raw))) return { action: "gonow", confidence: 0.9, counter: counter || undefined, text: r.text };
+  if (!counter) return r;
+  // Picking a place and naming the counter in one go: keep both.
+  if (ctx.phase === "choose" || ctx.phase === "confirmRoute") return { ...r, counter };
+  if (KEEP_WITH_COUNTER.has(r.action)) return { ...r, counter, ...(tc.token ? { token_number: tc.token } : {}) };
+  // "P55 counter B": the counter, plus the token if they said it too.
+  return { action: "counter", confidence: 0.9, counter, ...(tc.token ? { token_number: tc.token } : {}), text: r.text };
+}
+
+const BEGIN = /^(?:(?:ok|okay|haan|han|yes|ji|theek hai)\s+)?(start|begin|shuru|shuroo|chalo|chaliye|chalein|let'?s go|go ahead)(?:\s+(?:karo|kijiye|keejie|kariye|kijie|please|it|now))?$/;
+
+function parseIntentCore(raw, ctx = {}) {
   const text = normalise(raw);
   const result = (action, confidence, extra = {}) => ({ action, confidence, text: raw, ...extra });
   if (!text) return result("unclear", 0);
+  // Right after "Say 'yes, start' to begin", a plain "start" / "shuru karo" means yes.
+  if (ctx.phase === "confirmRoute" && BEGIN.test(text.trim().replace(/[.!]$/, ""))) return result("yes", 0.9);
 
   const words = text.replace(/\?/g, "").split(" ").filter(Boolean);
   const hasQuestionMark = text.includes("?");
@@ -139,7 +172,8 @@ export function parseIntent(raw, ctx = {}) {
   // number when we are expecting one.
   const nums = findNumbers(text);
   if (nums.length && (TOKEN_WORDS.test(text) || ctx.expectNumber)) {
-    return result("token", 0.9, { token_number: String(nums[nums.length - 1]) });
+    // Keep a series letter if one was said ("token A105").
+    return result("token", 0.9, { token_number: parseToken(raw, nums[nums.length - 1]) });
   }
 
   if (hasQuestionMark || QUESTION_START.test(text) || /\b(kahan|kidhar|kaun sa|kaunsa|left or right|which side)\b/.test(text) || /\b(hai|hain) kya$/.test(text)) {
@@ -148,7 +182,7 @@ export function parseIntent(raw, ctx = {}) {
 
   // "I'm at the bench but there's no armrest": the "but" means something
   // isn't as described, so we never advance on it without checking.
-  const hedged = /\b(but|lekin|magar|though|except)\b/.test(text);
+  const hedged = /\b(but|lekin|magar|though|except|shayad|maybe|perhaps|probably|i think|i guess|lagta hai|lagta|not sure|pakka nahi|pata nahi kya)\b/.test(text);
 
   if (YES_WORDS.test(text) && words.length <= 4) {
     // "haan pahunch gaya" is a yes AND a clear "I've reached".

@@ -1,7 +1,3 @@
-// Speech in and out, using the browser's built-in Web Speech API.
-// No API key is needed. In Chrome, recognition is sent to Google's speech
-// service, so it needs an internet connection; speaking works offline.
-
 const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
 export const Speech = {

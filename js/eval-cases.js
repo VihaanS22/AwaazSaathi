@@ -1,7 +1,4 @@
-// Test replies for the reply engine. Each has the phase it was said in and the
-// action we expect. Covers Indian English, Hindi words, negation, numbers,
-// questions and fragments. Run in the browser (Eval tab) or with:
-//   node test/eval.mjs
+// Test replies for the reply engine. 
 
 export const EVAL_CASES = [
   // reaching a checkpoint
@@ -113,6 +110,30 @@ export const EVAL_CASES = [
   { text: "what's the weather today", phase: "step", expect: "question" },
   { text: "tell me a joke", phase: "step", expect: "offtopic" },
   { text: "uh huh", phase: "step", expect: "unclear" },
+  { text: "मैं शायद गलत प्लेटफार्म पर आ गया", phase: "step", expect: "lost" },
+  { text: "I think I'm at the wrong counter", phase: "step", expect: "lost" },
+  { text: "galat side aa gaya hoon", phase: "step", expect: "lost" },
+  { text: "maybe I'm here", phase: "step", expect: "next", hedged: true },
+  { text: "shayad pahunch gaya", phase: "step", expect: "next", hedged: true },
+  { text: "counter B 4", phase: "step", expect: "counter" },
+  { text: "mujhe counter bi 4 pe jaana hai", phase: "step", expect: "counter" },
+  { text: "काउंटर बी 4", phase: "step", expect: "counter" },
+  { text: "they called me to counter A7", phase: "step", expect: "heard" },
+  { text: "counter A4 is closed", phase: "step", expect: "problem" },
+  { text: "start", phase: "confirmRoute", expect: "yes" },
+  { text: "शुरू करो", phase: "confirmRoute", expect: "yes" },
+  { text: "chalo", phase: "confirmRoute", expect: "yes" },
+  { text: "new trip", phase: "confirmRoute", expect: "start" },
+  { text: "token A105", phase: "step", expect: "token", token: "A105" },
+  { text: "my token is P-105", phase: "step", expect: "token", token: "P105" },
+  { text: "टोकन नंबर ए एक सौ पाँच", phase: "step", expect: "token", token: "A105" },
+  { text: "take me to my counter now", phase: "step", expect: "gonow" },
+  { text: "they told me to go straight to counter C 2", phase: "step", expect: "gonow" },
+  { text: "सीधे काउंटर बी 4 पर जाना है", phase: "step", expect: "gonow" },
+  { text: "p55 counter B", phase: "step", expect: "counter" },
+  { text: "P55 counter B2", phase: "step", expect: "counter" },
+  { text: "टोकन पी 55 काउंटर बी 2", phase: "step", expect: "counter" },
+  { text: "main counter ke paas hoon", phase: "step", expect: "notyet" },
   // noise fragments and off-topic speech
   { text: "uh the", phase: "step", expect: "unclear" },
   { text: "the cricket match was really good yesterday", phase: "step", expect: "offtopic" },

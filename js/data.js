@@ -1,14 +1,5 @@
 import { withHindi } from "./data-hi.js";
-// Sample routes (test data). These places are fictional and have NOT been walked
-// or verified. Real routes must be walked by a volunteer and checked by blind
-// testers before anyone relies on them.
-//
-// Every cue is something a blind person can feel, hear or count, and it must be
-// specific to that spot (a padded desk edge, a hollow metal bridge floor),
-// not something heard everywhere in the building (crowds, announcements).
-// wait_action:
-//   "get_token"    -> the user should tell us their token number
-//   "listen_token" -> Awaaz Listener waits for the token to be announced
+// Sample routes (test data). These places are fictional.
 
 const step = (s) => ({ hazard: "", wait_action: "", ...s });
 
@@ -308,6 +299,117 @@ const ROUTES_EN = [
         backup_cue: "the air changes from cool to warm",
         overshoot_warning: "Don't walk out of the doors on your own. Wait for the guard.",
         ask_phrase: "Could you help me to the exit, please?",
+      }),
+    ],
+  },
+  {
+    id: "passport-office",
+    building: "Passport Office",
+    destination: "your counter",
+    keywords: ["passport", "passport office", "passport seva", "psk"],
+    spoken_name: "passport office",
+    language: "en-IN",
+    status: "published",
+    sample: true,
+    last_verified: "Not verified (test data)",
+    demo_counter: "B4",
+    arrival_message: "You've reached counter {counter}.",
+    // The counter is only known when the token is called, so the last step is
+    // built from this layout on the spot. Rows are described from the waiting
+    // chairs, where every counter trip starts.
+    counters: {
+      hub_cue: "you're back at the aisle chair in the first row",
+      hi: { hub_cue: "आप पहली कतार की किनारे वाली कुर्सी पर वापस होते हैं" },
+      rows: [
+        {
+          prefix: "A", first: 1, last: 8, side: "right",
+          lead: "Stand up and turn left. Walk about six steps until your cane touches the counter wall.",
+          along: "Turn right and walk with the counters on your right, sliding your hand along the counter ledge.",
+          divider: "glass partition", dividers: "glass partitions",
+          backup: "each counter has a small slot in the glass at chest height",
+          back: "Then turn left and walk about six steps back to the first row of chairs.",
+          hi: {
+            lead: "खड़े हो जाइए और बाईं ओर मुड़िए। लगभग छह कदम चलिए, जब तक छड़ी काउंटरों की दीवार से न टकराए।",
+            along: "दाईं ओर मुड़िए और काउंटरों को दाईं ओर रखते हुए चलिए, हाथ काउंटर के किनारे पर फिसलाते हुए।",
+            divider: "काँच का पार्टिशन", dividers: "काँच के पार्टिशन",
+            backup: "हर काउंटर पर छाती की ऊँचाई पर काँच में एक छोटी खिड़की है",
+            back: "फिर बाईं ओर मुड़िए और लगभग छह कदम चलकर कुर्सियों की पहली कतार तक वापस आइए।",
+          },
+        },
+        {
+          prefix: "B", first: 1, last: 6, side: "left",
+          lead: "Stand up and walk straight ahead along the aisle, about ten steps, past the last row of chairs, until you reach the B counters in front of you.",
+          along: "Turn right and walk with the counters on your left, sliding your hand along the counter ledge.",
+          divider: "wooden divider", dividers: "wooden dividers",
+          backup: "a small bell sits on each B counter",
+          back: "Then turn left and walk about ten steps along the aisle, back to the first row of chairs.",
+          hi: {
+            lead: "खड़े हो जाइए और गलियारे में सीधे चलिए, लगभग दस कदम, कुर्सियों की आख़िरी कतार के पार, जब तक सामने बी काउंटर न आ जाएँ।",
+            along: "दाईं ओर मुड़िए और काउंटरों को बाईं ओर रखते हुए चलिए, हाथ काउंटर के किनारे पर फिसलाते हुए।",
+            divider: "लकड़ी का डिवाइडर", dividers: "लकड़ी के डिवाइडर",
+            backup: "हर बी काउंटर पर एक छोटी घंटी रखी है",
+            back: "फिर बाईं ओर मुड़िए और गलियारे में लगभग दस कदम चलकर कुर्सियों की पहली कतार तक वापस आइए।",
+          },
+        },
+        {
+          prefix: "C", first: 1, last: 4, side: "right",
+          lead: "Stand up and turn right. Walk about eight steps to an open doorway into the C room. Go in.",
+          along: "Keep the right wall and the counters on your right.",
+          divider: "door frame", dividers: "door frames",
+          backup: "the C room is quieter, with carpet under your feet",
+          back: "Then walk out of the C room doorway and about eight steps back to the first row of chairs.",
+          hazard: "There's a small raised threshold at the doorway.",
+          hi: {
+            lead: "खड़े हो जाइए और दाईं ओर मुड़िए। लगभग आठ कदम चलकर सी कमरे के खुले दरवाज़े तक जाइए और अंदर जाइए।",
+            along: "दाईं दीवार और काउंटरों को अपनी दाईं ओर रखिए।",
+            divider: "दरवाज़े का फ़्रेम", dividers: "दरवाज़ों के फ़्रेम",
+            backup: "सी कमरे में शांति है और पैरों के नीचे कालीन है",
+            back: "फिर सी कमरे के दरवाज़े से बाहर निकलिए और लगभग आठ कदम चलकर कुर्सियों की पहली कतार तक वापस आइए।",
+            hazard: "दरवाज़े पर एक छोटी उभरी हुई चौखट है।",
+          },
+        },
+      ],
+    },
+    steps: [
+      step({
+        instruction: "You're at the passport office gate. Keep your appointment slip and documents in your hand. Walk straight about ten steps on the paved path to the entrance, where a guard checks your appointment.",
+        arrival_cue: "a guard asks for your appointment slip",
+        backup_cue: "the paved path ends at a doormat",
+        overshoot_warning: "If you walk through a door and nobody has checked your slip, stop and ask for the appointment check.",
+        ask_phrase: "Is this the passport office entrance?",
+      }),
+      step({
+        instruction: "After the check, the token desk is straight ahead, about eight steps, at waist height. Hand over your appointment slip and ask them to read your token number to you. Then tell me the number.",
+        arrival_cue: "the token slip is in your hand",
+        backup_cue: "you can hear a printer and people talking at the desk",
+        overshoot_warning: "If you reach rows of chairs, the token desk is behind you.",
+        ask_phrase: "Could you read my token number to me, please?",
+        wait_action: "get_token",
+      }),
+      step({
+        instruction: "Turn right. The waiting chairs start about five steps ahead. Sit on the first row, on the chair at the aisle end. I'll listen for your number and your counter.",
+        arrival_cue: "you're sitting on the aisle chair of the first row",
+        backup_cue: "the announcement speaker is just above the first row",
+        overshoot_warning: "If you reach a wall, the chairs are behind you.",
+        ask_phrase: "Is this the waiting area?",
+        wait_action: "listen_token",
+      }),
+      { instruction: "", arrival_cue: "", backup_cue: "", overshoot_warning: "", ask_phrase: "", hazard: "", wait_action: "go_counter" },
+    ],
+    return_steps: [
+      step({
+        instruction: "Stand up and walk back towards the entrance: about five steps to the token desk, then turn left and walk about eight steps to the doormat at the door.",
+        arrival_cue: "the doormat is under your feet",
+        backup_cue: "the printer at the token desk is behind you",
+        overshoot_warning: "If you touch the token desk, turn left; the door is about eight steps away.",
+        ask_phrase: "Is this the way out?",
+      }),
+      step({
+        instruction: "Go out through the door and walk straight about ten steps on the paved path to the gate.",
+        arrival_cue: "you're at the gate, with traffic sounds ahead",
+        backup_cue: "the paved path ends",
+        overshoot_warning: "If you step off the paving onto rough ground, step back onto it.",
+        ask_phrase: "Is this the passport office gate?",
       }),
     ],
   },

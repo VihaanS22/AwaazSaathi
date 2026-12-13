@@ -1,6 +1,6 @@
 // Turns a volunteer's walking narration into draft checkpoints and flags cues
 // a blind person can't use. Rule-based, so it works offline with no API key.
-// (If a Gemini key is added in Settings, llm.js can draft checkpoints instead.)
+
 
 const VISUAL = /\b(see|seen|look|looking|watch|sign|signs|signboard|board|display|screen|poster|notice|banner|painted|colou?r|red|blue|green|yellow|orange|white|black|purple|pink|bright|dark|light up|lit|glowing|written|read|logo|arrow|visible|tactile line)\b/i;
 const TIME_DEPENDENT = /\b(smell|smells|stall|vendor|hawker|shop|music|radio|tv|crowd|queue|guard|parked|cart|tea|chai|food|closed|today|usually|sometimes)\b/i;
@@ -22,8 +22,22 @@ function clauseAfter(sentence, re) {
   return sentence.slice(m.index + m[0].length).replace(/^[\s,]+/, "").replace(/[.!?]$/, "").split(/,?\s+(and then|then|and)\b/)[0].trim();
 }
 
+// What happens at a checkpoint, guessed from the volunteer's words. The
+// volunteer can change it in the editor.
+const GO_COUNTER = /\b(go to (your|the|whichever|that) counter (that'?s|that is|which is|they|you'?re) call|go to the counter (they|that) call|counter (that'?s|that is|which is|they) call\w*|jis counter|wahi counter|apne counter par jaiye)\b|जो काउंटर बुलाया/i;
+const LISTEN = /\b(wait (for|till|until) (your |my |the )?(number|token|turn|call)|number (is|gets) called|until (they|someone) calls?|sit (down )?and wait|apni baari|number aane tak)\b|इंतज़ार कीजिए|बुलाए जाने/i;
+const GET_TOKEN = /\b(token machine|take a token|get a token|collect (a|your) token|token slip|token counter|token desk|token le|token lijiye)\b|टोकन (लीजिए|लें|लो|ले|मशीन)/i;
+export function detectWaitAction(text) {
+  if (GO_COUNTER.test(text)) return "go_counter";
+  if (LISTEN.test(text)) return "listen_token";
+  if (GET_TOKEN.test(text)) return "get_token";
+  return "";
+}
+
 export function flagsFor(cp) {
   const flags = [];
+  // The "go to your counter" step is built on the day from the counter rows.
+  if (cp.wait_action === "go_counter") return flags;
   const all = [cp.instruction, cp.arrival_cue, cp.backup_cue].join(" ");
   if (/[\[\]]/.test(all)) flags.push({ kind: "placeholder", text: "Still has template text in [brackets]. Replace it with what you actually find on site." });
   const visual = all.match(VISUAL);
@@ -56,7 +70,7 @@ export function narrationToCheckpoints(text) {
       overshoot_warning: "",
       ask_phrase: "",
       hazard: /\b(steps?|stairs?|escalator|ramp|edge|slope)\b/i.test(chunk) ? (chunk.match(/[^.]*\b(steps?|stairs?|escalator|ramp|edge|slope)\b[^.]*\./i)?.[0].trim() || "") : "",
-      wait_action: "",
+      wait_action: detectWaitAction(chunk),
     };
     cp.flags = flagsFor(cp);
     return cp;

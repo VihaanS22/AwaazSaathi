@@ -62,6 +62,7 @@
           </div>
           <p id="step-text" class="step-text"></p>
         </div>
+        <p id="loc-status" class="loc-status" aria-live="off">Location: off</p>
         <div class="tiles-row">
           <div id="tiles" class="tiles" aria-hidden="true" hidden></div>
           <p id="step-count" class="step-count"></p>
@@ -158,10 +159,12 @@
           <label>Short name in Hindi<input id="vol-short-hi" lang="hi" placeholder="जैसे: स्केलर"></label>
           <p class="muted">Each checkpoint below also has a Hindi box. The route is offered in Hindi once every checkpoint has Hindi text.</p>
         </details>
-        <div class="locate">
+        <fieldset class="locate">
+          <legend>Where does this route start?</legend>
+          <p class="muted">Stand at the entrance, then save. The phone waits up to 20 seconds for a precise reading.</p>
           <button id="vol-locate" class="btn" type="button">Save this spot as the start</button>
-          <p id="vol-loc-out" class="muted" role="status">Stand at the gate and save it, so phones that arrive here offer this place's routes on their own.</p>
-        </div>
+          <p id="vol-loc-out" class="muted" role="status">Stand at the entrance and save it, so phones that arrive here offer this place's routes on their own.</p>
+        </fieldset>
         <label>Start from a sample or the on-site template
           <select id="vol-sample"><option value="">Choose a sample…</option></select>
         </label>
@@ -176,6 +179,17 @@
       </div>
 
       <div id="vol-checkpoints"></div>
+      <div id="vol-counters" class="card" hidden>
+        <h2>Counter rows <span class="muted">(optional: for places where the counter is called on the day)</span></h2>
+        <p class="muted">At a passport office or a bank hall, describe each row of counters once, starting from where people wait. When the token is called ("Token 105, counter B4"), the guide builds the way to that counter from these rows. Mark one checkpoint "Go to the counter that's called"; if you don't, one is added at the end.</p>
+        <label>What tells them they're back where they waited <input id="vol-hub-cue" placeholder="e.g. you're back at the aisle chair in the first row"></label>
+        <details class="hi-names">
+          <summary>In Hindi (optional)</summary>
+          <label>Back where they waited, in Hindi <input id="vol-hub-cue-hi" lang="hi" placeholder="जैसे: आप पहली कतार की किनारे वाली कुर्सी पर वापस होते हैं"></label>
+        </details>
+        <div id="vol-rows"></div>
+        <button id="vol-add-row" class="btn" type="button">Add a row of counters</button>
+      </div>
       <div id="vol-return" class="card" hidden>
         <h2>Way back <span class="muted">(optional, but users will ask for it)</span></h2>
         <p class="muted">From the destination, walk back to the start and describe it the same way: one paragraph per checkpoint, or say "next checkpoint" while recording. Left and right swap on the way back, so walk it rather than reversing the steps in your head.</p>
@@ -241,6 +255,7 @@
           <select id="set-place"></select>
         </label>
         <p class="muted" style="margin-top:-6px">With a place chosen, the guide says "You're at that place" and offers only its routes. For a live demo, pick the venue here.</p>
+        <label class="check"><input type="checkbox" id="set-track"> <span>Keep tracking location while the guide is open. It recognises the place as soon as you arrive and keeps the reading precise, but uses more battery. Location is never stored or shared, except with a call for help.</span></label>
         <label>Language
           <select id="set-lang"><option value="en">English</option><option value="hi">हिंदी (Hindi)</option></select>
         </label>

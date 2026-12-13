@@ -58,14 +58,40 @@ function noteResult(r) {
   }
 }
 
-// A small per-address limit so a public demo link can't run up the AI bill.
+// Limits so a public demo link can't run through the AI quota: 40 calls a
+// minute per phone, 300 a minute in total.
 const hits = new Map();
+let total = [];
 function allowed(ip) {
   const now = Date.now();
   const list = (hits.get(ip) || []).filter((t) => now - t < 60_000);
   list.push(now);
   hits.set(ip, list);
-  return list.length <= 40;
+  total = total.filter((t) => now - t < 60_000);
+  total.push(now);
+  if (hits.size > 5000) hits.clear();
+  return list.length <= 40 && total.length <= 300;
+}
+// Behind Render's proxy every request comes from the proxy, so use the
+// address it forwards.
+const clientIp = (req) => String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "";
+
+// Which websites may call this server's AI from a browser: the GitHub Pages
+// copy of the app and local testing. Add more with ALLOWED_ORIGINS
+// (comma-separated) in the server's environment.
+const ORIGINS = new Set(
+  ["https://vihaans22.github.io", "http://localhost:3000", "http://127.0.0.1:3000", ...(process.env.ALLOWED_ORIGINS || "").split(",")]
+    .map((o) => o.trim().replace(/\/$/, "")).filter(Boolean),
+);
+function cors(req, res) {
+  const origin = req.headers.origin;
+  if (origin && ORIGINS.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Max-Age", "600");
+  }
 }
 
 function send(res, code, body, type = "application/json") {
@@ -99,7 +125,7 @@ async function api(req, res, path) {
   }
   if (req.method !== "POST") return send(res, 405, { error: "method" });
   if (!KEY) return send(res, 503, { error: "key_not_set", message: "AI key not set: using the offline reply engine" });
-  if (!allowed(req.socket.remoteAddress || "")) return send(res, 429, { error: "slow_down" });
+  if (!allowed(clientIp(req))) return send(res, 429, { error: "slow_down" });
   if (Date.now() < health.coolUntil) return send(res, 503, { error: "cooling_down", reason: AI_ERRORS[health.lastError] || "" });
 
   let body;
@@ -147,6 +173,8 @@ async function file(res, path) {
 
 http.createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
+  cors(req, res);
+  if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   try {
     if (path.startsWith("/api/")) return await api(req, res, path);
     return await file(res, path);

@@ -1,6 +1,4 @@
-// Local storage for settings and routes. Everything stays on the device, so the
-// app works offline and needs no backend or API keys. (A shared database such
-// as Supabase would replace this once real volunteers are adding routes.)
+
 
 import { SAMPLE_ROUTES, SAMPLE_CONTACT } from "./data.js";
 
@@ -18,6 +16,7 @@ let cache = read();
 export const DEFAULT_SETTINGS = {
   lang: "en",
   place: "auto",
+  trackLocation: true,
   rate: 0.95,
   autoListen: true,
   appVoice: true,

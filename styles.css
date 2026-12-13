@@ -117,6 +117,8 @@ a { color: var(--blue); }
 .board-btn:hover { background: #ffd21f; box-shadow: inset 0 0 0 4px #ffd21f, inset 0 0 0 6px var(--ink); }
 .board-btn:active { background: var(--board-deep); box-shadow: inset 0 0 0 4px var(--board-deep), inset 0 0 0 6px var(--ink); }
 
+.loc-status { margin: 10px 0 0; font-size: 0.85rem; color: var(--text-soft); }
+
 /* ---------- tactile tiles ---------- */
 .tiles-row { display: flex; align-items: center; gap: 14px; margin: 12px 0 0; flex-wrap: wrap; }
 .tiles { display: flex; gap: 4px; }
@@ -221,10 +223,14 @@ input:not([type]):focus, input[type="password"]:focus, select:focus, textarea:fo
 textarea { min-height: 180px; line-height: 1.5; }
 input[type="range"] { width: 100%; accent-color: var(--blue); min-height: 44px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.locate { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; margin-bottom: 14px; padding: 12px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.locate { display: grid; gap: 8px; justify-items: start; margin: 0 0 14px; padding: 12px 14px 14px; border: 2px solid var(--rule); border-radius: 6px; min-width: 0; }
+.locate legend { font-weight: 700; padding: 0 6px; }
 .locate p { margin: 0; }
 
 .cp { border-left: 6px solid var(--green); }
+.counter-row { border-left-color: var(--blue); padding: 14px 0 14px 16px; margin-bottom: 14px; }
+.row-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 640px) { .row-nums { grid-template-columns: 1fr 1fr; } }
 .cp-hi, .hi-names { margin: 4px 0 12px; padding: 10px 0; border-top: 1px dashed var(--rule); }
 .cp-hi summary, .hi-names summary { cursor: pointer; font-weight: 700; color: var(--ink); min-height: 32px; }
 .cp-hi label:first-of-type, .hi-names .grid2 { margin-top: 10px; }
@@ -267,7 +273,6 @@ td.fail { color: var(--red); font-weight: 700; }
   .mic { width: 140px; height: 140px; }
   .tile { width: 28px; height: 28px; }
   nav { gap: 18px; }
-  .locate { grid-template-columns: 1fr; }
   .qr-block { display: none; }
   .log li { grid-template-columns: 3.4em 1fr; gap: 8px; }
 }

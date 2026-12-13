@@ -33,7 +33,7 @@ const WORDS = {
   "बैंक": "bank", "अस्पताल": "hospital", "हॉस्पिटल": "hospital", "स्टेशन": "station", "रेलवे": "railway", "प्लेटफ़ॉर्म": "platform", "प्लेटफॉर्म": "platform",
   "एयरपोर्ट": "airport", "हवाई": "hawai", "अड्डा": "adda", "अड्डे": "adda",
   "यस": "yes", "येस": "yes", "ओके": "okay", "ओक": "okay", "नेक्स्ट": "next", "रिपीट": "repeat", "हेल्प": "help",
-  "स्केलर": "scaler", "क्लासरूम": "classroom", "क्लास": "class", "हॉल": "hall", "हैकथॉन": "hackathon", "रीच्ड": "reached", "रिच्ड": "reached", "रीच": "reach", "रिच": "reach", "डन": "done", "कॉल": "call", "काल": "call",
+  "पासपोर्ट": "passport", "दफ़्तर": "daftar", "दफ्तर": "daftar", "ऑफ़िस": "office", "ऑफिस": "office", "काउंटर": "counter", "विंडो": "window", "खिड़की": "khidki", "स्केलर": "scaler", "क्लासरूम": "classroom", "क्लास": "class", "हॉल": "hall", "हैकथॉन": "hackathon", "रीच्ड": "reached", "रिच्ड": "reached", "रीच": "reach", "रिच": "reach", "डन": "done", "कॉल": "call", "काल": "call",
   "फ़ोन": "phone", "फोन": "phone", "मेरा": "mera", "मेरी": "meri", "मुझे": "mujhe", "बुलाया": "bulaya", "बुलाई": "bulayi",
   "कहाँ": "kahan", "कहां": "kahan", "किधर": "kidhar", "कितने": "kitne", "कितना": "kitna", "बाकी": "baaki", "बाक़ी": "baaki",
   "लेफ्ट": "left", "राइट": "right", "बाएं": "left", "बाएँ": "left", "बायें": "left", "बाईं": "left", "दाएं": "right", "दाएँ": "right", "दायें": "right", "दाईं": "right",
